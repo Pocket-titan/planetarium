@@ -28,15 +28,17 @@ import { CLASS_CODES, CLASS_NAMES, groupOfClass } from './smallbodies/classes';
 import { COMET_CLASS_NAMES, COMET_COLOR, CometLayer } from './smallbodies/CometLayer';
 import { SelectionView, type PathFiller } from './smallbodies/SelectionView';
 import { jdTdb } from './ephemeris/timescales';
-import { formatSimTime, parseSimTime, TimeController } from './time/TimeController';
+import { formatSimTime, parseSimTime, TimeController, utcMs } from './time/TimeController';
 import { AsteroidPanel } from './ui/AsteroidPanel';
-import { formatDistance, formatPeriod, Hud, type PanelData, type ViewPreset } from './ui/Hud';
+import { formatDistance, formatPeriod, Hud, type PanelData } from './ui/Hud';
 import { normalizeName, matchScore } from './ui/fuzzy';
 import { GoToBox, type GoToResult } from './ui/GoToBox';
 import { LayersPanel } from './ui/LayersPanel';
 import { SatellitePanel } from './ui/SatellitePanel';
 import { AboutDialog } from './ui/About';
 import { asteroidLinkId, asteroidMatches, decodeLink, encodeLink, type FocusRef } from './ui/link';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/600.css';
 import './style.css';
 
 /**
@@ -62,7 +64,9 @@ deEphemeris.init().then(() => ephemeris.refreshRange());
 moonModels.load();
 // Shareable link state (see ui/link.ts): ?t=…&focus=…&rate=…&paused=1&d=…
 const link = decodeLink(location.search, parseSimTime);
-const time = new TimeController({ minMs: ephemeris.range.minMs, maxMs: ephemeris.range.maxMs }, link.timeMs ?? Date.now());
+// Time is limited to the span of DE440 (1549-12-31 … 2650-01-25): outside it planet positions would
+// only be approximate, and the small-body orbits (osculating elements at one epoch) drift anyway.
+const time = new TimeController({ minMs: utcMs(1550, 1, 1), maxMs: utcMs(2650, 1, 1) }, link.timeMs ?? Date.now());
 if (link.presetIndex !== undefined) time.presetIndex = link.presetIndex;
 if (link.direction) time.direction = link.direction;
 if (link.paused) time.paused = true;
@@ -275,13 +279,6 @@ function focusOn(key: TargetKey, distance: number = defaultViewDistance(key)): v
   hud.setFocus(key);
 }
 
-function applyView(preset: ViewPreset): void {
-  if (preset === 'earth') {
-    focusOn('earth', 1.1e5);
-    layers.show('sat');
-  } else focusOn('sun', preset === 'inner' ? 3.2 * AU_KM : 75 * AU_KM);
-}
-
 const hud = new Hud(
   app,
   time,
@@ -290,16 +287,14 @@ const hud = new Hud(
     const source = ephemeris.source(t);
     if (source === 'DE440') return ['DE440', ''];
     const inside = t >= ephemeris.range.preciseMinMs && t <= ephemeris.range.preciseMaxMs && deEphemeris.manifest;
-    return ['VSOP87', inside ? 'Loading DE440…' : 'Outside DE440 (1550–2650): planet positions approximate'];
+    return ['VSOP87', inside ? 'Loading DE440…' : ''];
   },
   {
     onFocus: (id) => focusOn(id),
-    onView: applyView,
     onFocusShown: () => {
       if (selected) focusOn(selected);
     },
     onClearSelection: clearSelection,
-    shareLink: currentLink,
   },
 );
 hud.setFocus(rig.focus);
@@ -446,6 +441,14 @@ async function currentLink(): Promise<string> {
   return `${location.origin}${location.pathname}?${qs}`;
 }
 
+// Keep the address bar pointing at the current view, so copying it shares what's on screen.
+let lastLink = '';
+setInterval(async () => {
+  const url = await currentLink();
+  if (url !== lastLink && url !== location.href) history.replaceState(null, '', url);
+  lastLink = url;
+}, 2000);
+
 new AboutDialog(app);
 
 // --- Input -------------------------------------------------------------------------------
@@ -463,10 +466,6 @@ window.addEventListener('keydown', (ev) => {
       break;
     case '[':
       time.slower();
-      break;
-    case 'r':
-    case 'R':
-      time.reverse();
       break;
     case 'n':
     case 'N':

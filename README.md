@@ -34,11 +34,11 @@ comets, then asteroids streamed brightest-first (26 MB on desktop; 8 MB on phone
 brightest ~500k). Asteroid names (11 MB) only load when the search is used.
 
 **Controls:** drag to rotate · right-drag to pan · scroll to zoom · click a label or list entry to focus ·
-`/` go to anything (planets, moons, comets, asteroids, satellites) · `Space` play/pause · `[` `]` slower/faster · `R` reverse · `N` now · `0`–`9` focus planets (0 = Sun) · `M` Moon ·
+`/` go to anything (planets, moons, comets, asteroids, satellites) · `Space` play/pause · `[` `]` slower/faster (slowing down past real time runs backwards) · `N` now · `0`–`9` focus planets (0 = Sun) · `M` Moon ·
 click an asteroid, comet or satellite to select it · `F` focus selection · `Esc` clear ·
-drag the jog slider to scrub (1 hour/s … 1000 years/s) · type a date (e.g. `1969-07-20 20:17` or `-0500-03-21`) and press Go.
+drag the timeline to move through 1550–2650 · type a date (e.g. `1969-07-20 20:17`) and press Go.
 
-**Share links** (the Share button copies one for the current view):
+**Share links** (the address bar always holds one for the current view):
 `?t=1969-07-20T20:17Z&focus=moon&rate=1h` · `?focus=sat:25544` (NORAD ID) · `?focus=comet:1P/Halley&t=1986-02-09` ·
 `?focus=ast:99942` (number) or `ast:2024 YR4` (designation) · `&paused=1` · `&d=42000` (camera distance, km) ·
 rates `1s 1m 1h 6h 1d 1w 1mo 1y 10y 100y 1000y`, prefix `-` to run backwards.
@@ -46,7 +46,7 @@ rates `1s 1m 1h 6h 1d 1w 1mo 1y 10y 100y 1000y`, prefix `-` to run backwards.
 ## Layout
 ```
 src/
-  time/TimeController.ts            sim clock: rate presets, reverse, jog, clamping, date parse/format
+  time/TimeController.ts            sim clock: signed rate ladder, pause, clamping, date parse/format
   ephemeris/types.ts                EphemerisProvider interface (swap point for DE440 in Phase 4)
   ephemeris/AstronomyEngineProvider.ts   VSOP87 fallback (+ precise Earth orientation)
   ephemeris/ChebyshevEphemeris.ts   DE440 chunk loader + Chebyshev evaluation

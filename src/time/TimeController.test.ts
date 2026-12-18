@@ -10,19 +10,43 @@ describe('TimeController', () => {
     t.presetIndex = RATE_PRESETS.findIndex((p) => p.seconds === DAY_S);
     t.tick(2);
     expect(t.timeMs).toBe(utcMs(2000, 1, 3));
-    t.reverse();
+    t.direction = -1;
     t.tick(1);
     expect(t.timeMs).toBe(utcMs(2000, 1, 2));
   });
 
-  it('does not move when paused, but jog overrides pause', () => {
+  it('does not move when paused and resumes at the set rate', () => {
     const t = new TimeController(range, 0);
+    t.faster();
     t.togglePause();
     t.tick(1);
     expect(t.timeMs).toBe(0);
-    t.setJog(-1);
+    expect(t.velocity).toBe(7 * DAY_S);
+    t.togglePause();
     t.tick(1);
-    expect(t.timeMs).toBeLessThan(0);
+    expect(t.timeMs).toBe(7 * DAY_S * 1000);
+  });
+
+  it('reverses when slowing down past real time, then runs backwards faster', () => {
+    const t = new TimeController(range, 0);
+    t.presetIndex = 1;
+    t.slower();
+    expect(t.velocity).toBe(1);
+    t.slower();
+    expect(t.velocity).toBe(-1);
+    t.slower();
+    expect(t.velocity).toBe(-60);
+    t.faster();
+    t.faster();
+    expect(t.velocity).toBe(1);
+    expect(t.rateLabel()).toBe('+real time');
+  });
+
+  it('plays away from the range edge it stopped at', () => {
+    const t = new TimeController(range, range.maxMs);
+    t.paused = true;
+    t.togglePause();
+    expect(t.direction).toBe(-1);
   });
 
   it('clamps at the range edge and pauses', () => {
@@ -39,7 +63,7 @@ describe('TimeController', () => {
     for (let i = 0; i < 50; i++) t.faster();
     expect(t.rate).toBe(RATE_PRESETS.at(-1)!.seconds);
     for (let i = 0; i < 50; i++) t.slower();
-    expect(t.rate).toBe(1);
+    expect(t.rate).toBe(-RATE_PRESETS.at(-1)!.seconds);
   });
 });
 

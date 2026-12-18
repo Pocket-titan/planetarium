@@ -45,7 +45,7 @@ rewind, or jump to any date. Target: **60 FPS on a mid-range laptop**.
 
 ### Phase 1 — Planets and time control ✅
 - [x] Vite + TS + Three.js scaffold
-- [x] `TimeController`: sim time (ms since epoch, float64), signed rate, pause, rate presets, jump to date / now, jog slider
+- [x] `TimeController`: sim time (ms since epoch, float64), signed rate, pause, rate presets, jump to date / now, timeline scrubber (1550–2650)
 - [x] `EphemerisProvider` interface + `astronomy-engine` implementation (Sun, 8 planets, Moon, Pluto)
 - [x] Floating origin centred on the focused body, with smooth focus transitions
 - [x] Log depth buffer, true-radius spheres, IAU pole orientation (Saturn's rings tilt correctly)
@@ -118,7 +118,7 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
       (degree, interval) per body; Sun fitted separately so the planets aren't burdened by its wobble.
       Result: 22.8 MB in 12 century chunks (vs ~110 MB raw), max fit error 0.34 km, builds in ~20 s
 - [x] `ChebyshevEphemeris` (chunk loader, prefetches neighbouring centuries) + `PlanetaryEphemeris`: DE440 where loaded,
-      astronomy-engine (VSOP87) outside 1550–2650 or while a chunk downloads; the clock panel shows which one is active
+      astronomy-engine (VSOP87) while a chunk downloads (time is limited to 1550–2650); the clock panel shows which one is active
 - [x] Timescales: UTC → TT (astronomy-engine ΔT) → TDB (periodic term) in `src/ephemeris/timescales.ts`
 - [x] Validated vs JPL Horizons (`src/ephemeris/de440.test.ts`): Mars, Moon (geocentric), Neptune in 1600 all < 1 km
 - [x] 20 major moons. Galilean: astronomy-engine L1.2 (< 300 km). Others (`tools/build_moons.py`): reference planes,
@@ -149,11 +149,14 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
       century at a time (neighbour only near a boundary). Hosted total 124 → 71 MB; a first visit needs ~7 MB
       before the scene is complete, then asteroids stream (26 MB desktop, 8 MB on phones / ≤ 4 GB devices)
 - [x] Share links: `?t=…&focus=…&rate=…&paused=1&d=…` with stable ids (NORAD ID, asteroid number/designation,
-      comet name); Share button copies the current view (`src/ui/link.ts`)
+      comet name); the address bar keeps the current view's link (`src/ui/link.ts`)
 - [x] Attribution: credit line + "About & credits" dialog (JPL/NASA data, CelesTrak, CC BY 4.0 textures, MIT libraries)
 - [x] GitHub Actions: build all data from source, test, build, deploy to Pages — on push, Mon + Thu, and on demand.
       Free for a public repository
-- [ ] Create the GitHub repository, push, enable Pages (Settings → Pages → Source: GitHub Actions)
+- [x] Create the GitHub repository, push, enable Pages — https://pocket-titan.github.io/solar-system/
+- [x] UI clean-up: IBM Plex Sans (self-hosted), no small caps; no Share / Views / reverse buttons — « » walk a signed
+      rate ladder (slowing past real time reverses), play/pause keeps the rate; timeline scrubber over 1550–2650,
+      which is now the whole supported range; comet tails follow the orbit just travelled
 - [ ] Choose a licence for the code (LICENSE file)
 - [ ] Mobile pass: touch gestures, small-screen layout (panels collapse), check frame rate on a phone
 - [ ] Loading indicator; friendly message when WebGL is unavailable

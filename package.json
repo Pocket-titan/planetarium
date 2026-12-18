@@ -20,6 +20,7 @@
     "data:spacecraft": "python3 tools/build_spacecraft.py"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "astronomy-engine": "^2.1.19",
     "satellite.js": "^7.2.0",
     "three": "^0.187.0"

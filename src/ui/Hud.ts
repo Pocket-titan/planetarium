@@ -1,18 +1,20 @@
 import type { BodyDef, BodyId } from '../ephemeris/bodies';
 import { AU_KM, DAY_S, JULIAN_YEAR_S } from '../math/constants';
-import { formatSimTime, parseSimTime, precisionForRate, type TimeController } from '../time/TimeController';
-
-export type ViewPreset = 'earth' | 'inner' | 'outer';
+import { formatSimTime, parseSimTime, precisionForRate, utcMs, type TimeController } from '../time/TimeController';
 
 export interface HudCallbacks {
   onFocus(id: BodyId): void;
-  onView(preset: ViewPreset): void;
   /** Focus the object currently shown in the info panel. */
   onFocusShown(): void;
   onClearSelection(): void;
-  /** URL of the current view, for the Share button. */
-  shareLink(): Promise<string>;
 }
+
+const ICONS = {
+  back: '<svg viewBox="0 0 16 16"><path d="M8 3 2 8l6 5zM14 3 8 8l6 5z"/></svg>',
+  forward: '<svg viewBox="0 0 16 16"><path d="m2 3 6 5-6 5zM8 3l6 5-6 5z"/></svg>',
+  play: '<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z"/></svg>',
+  pause: '<svg viewBox="0 0 16 16"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>',
+};
 
 /** Content of the info panel: label/value rows; a row with an empty value is a sub-heading. */
 export interface PanelData {
@@ -34,7 +36,9 @@ export class Hud {
   private readonly infoFocusBtn: HTMLButtonElement;
   private readonly infoClearBtn: HTMLButtonElement;
   private readonly pauseBtn: HTMLButtonElement;
-  private readonly reverseBtn: HTMLButtonElement;
+  private pauseIcon = '';
+  private readonly scrub: HTMLInputElement;
+  private scrubbing = false;
   private readonly bodyButtons = new Map<BodyId, HTMLButtonElement>();
   private lastInfoHtml = '';
 
@@ -57,12 +61,6 @@ export class Hud {
       <div class="hud hud-bodies">
         <div class="section-title">Focus</div>
         <div class="body-list"></div>
-        <div class="section-title">Views</div>
-        <div class="view-list">
-          <button data-view="earth">Earth orbit</button>
-          <button data-view="inner">Inner system</button>
-          <button data-view="outer">Outer system</button>
-        </div>
       </div>
       <div class="hud hud-info">
         <div class="info-body"></div>
@@ -73,22 +71,19 @@ export class Hud {
       </div>
       <div class="hud hud-controls">
         <div class="row">
-          <button data-act="reverse" title="Reverse direction (R)">⇄</button>
-          <button data-act="slower" title="Slower ([)">«</button>
-          <button data-act="pause" title="Play / pause (Space)">❚❚</button>
-          <button data-act="faster" title="Faster (])">»</button>
-          <button data-act="now" title="Jump to now (N)">Now</button>
-          <button class="share" title="Copy a link to this view (time, target, speed)">Share</button>
+          <button data-act="slower" class="icon" title="Slower; below real time, runs backwards ([)">${ICONS.back}</button>
+          <button data-act="pause" class="icon" title="Play / pause (Space)">${ICONS.pause}</button>
+          <button data-act="faster" class="icon" title="Faster; while running backwards, slows down ( ] )">${ICONS.forward}</button>
+          <button data-act="now" title="Jump to now and play in real time (N)">Now</button>
           <form class="goto">
             <input name="date" placeholder="YYYY-MM-DD [HH:MM]" spellcheck="false" autocomplete="off" />
             <button type="submit">Go</button>
           </form>
         </div>
-        <div class="row jog-row">
-          <span class="jog-label">past</span>
-          <input class="jog" type="range" min="-1" max="1" step="0.001" value="0"
-            title="Drag to scrub: further = faster (1 hour/s … 1000 years/s)" />
-          <span class="jog-label">future</span>
+        <div class="timeline">
+          <input class="scrub" type="range" min="0" max="1" step="any" value="0.5"
+            aria-label="Date" title="Drag to move through time" />
+          <div class="ticks"></div>
         </div>
       </div>
       <div class="credits-line">Data: NASA/JPL, CelesTrak · Textures: NASA, Solar System Scope (CC BY 4.0) ·
@@ -106,7 +101,6 @@ export class Hud {
     this.infoFocusBtn.addEventListener('click', () => cb.onFocusShown());
     this.infoClearBtn.addEventListener('click', () => cb.onClearSelection());
     this.pauseBtn = $('[data-act="pause"]');
-    this.reverseBtn = $('[data-act="reverse"]');
 
     const list = $('.body-list');
     for (const def of bodies) {
@@ -117,35 +111,18 @@ export class Hud {
       list.append(btn);
       this.bodyButtons.set(def.id, btn);
     }
-    root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) =>
-      b.addEventListener('click', () => cb.onView(b.dataset.view as ViewPreset)),
-    );
-
     const actions: Record<string, () => void> = {
-      reverse: () => time.reverse(),
       slower: () => time.slower(),
       pause: () => time.togglePause(),
       faster: () => time.faster(),
       now: () => time.now(),
     };
     root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) =>
-      b.addEventListener('click', () => actions[b.dataset.act!]()),
+      b.addEventListener('click', () => {
+        actions[b.dataset.act!]();
+        b.blur(); // so Space keeps meaning play/pause rather than "press the last button"
+      }),
     );
-
-    const shareBtn = $<HTMLButtonElement>('.hud-controls .share');
-    shareBtn.addEventListener('click', async () => {
-      const url = await cb.shareLink();
-      history.replaceState(null, '', url); // the address bar shows it too
-      let copied = false;
-      try {
-        await navigator.clipboard.writeText(url);
-        copied = true;
-      } catch {
-        // No clipboard access (e.g. insecure context): the URL is still in the address bar.
-      }
-      shareBtn.textContent = copied ? 'Copied!' : 'Link in address bar';
-      setTimeout(() => (shareBtn.textContent = 'Share'), 1600);
-    });
 
     const form = $<HTMLFormElement>('.goto');
     const input = form.querySelector('input')!;
@@ -159,15 +136,33 @@ export class Hud {
       }
     });
 
-    const jog = $<HTMLInputElement>('.jog');
-    jog.addEventListener('input', () => time.setJog(Number(jog.value)));
-    const release = () => {
-      jog.value = '0';
-      time.setJog(0);
-    };
-    jog.addEventListener('pointerup', release);
-    jog.addEventListener('change', release);
-    jog.addEventListener('blur', release);
+    // Timeline: linear over the whole supported range, with century labels and a mark at today.
+    const { minMs, maxMs } = time.range;
+    const frac = (ms: number) => (ms - minMs) / (maxMs - minMs);
+    this.scrub = $<HTMLInputElement>('.scrub');
+    const ticks = $('.ticks');
+    const firstYear = new Date(minMs).getUTCFullYear();
+    const lastYear = new Date(maxMs).getUTCFullYear();
+    for (let y = Math.ceil(firstYear / 100) * 100; y <= lastYear; y += 100) {
+      const el = document.createElement('span');
+      el.className = y % 200 === 0 ? 'tick major' : 'tick';
+      if (y % 200 === 0) el.innerHTML = `<span class="year">${y}</span>`;
+      el.style.left = `${frac(utcMs(y)) * 100}%`;
+      ticks.append(el);
+    }
+    const today = document.createElement('span');
+    today.className = 'tick today';
+    today.title = 'Today';
+    today.style.left = `${frac(Date.now()) * 100}%`;
+    ticks.append(today);
+
+    const seek = () => time.setTime(minMs + Number(this.scrub.value) * (maxMs - minMs));
+    this.scrub.addEventListener('pointerdown', () => (this.scrubbing = true));
+    this.scrub.addEventListener('input', seek);
+    const done = () => (this.scrubbing = false);
+    this.scrub.addEventListener('pointerup', done);
+    this.scrub.addEventListener('pointercancel', done);
+    this.scrub.addEventListener('change', done);
   }
 
   setFocus(id: string): void {
@@ -178,14 +173,22 @@ export class Hud {
     const t = this.time;
     const dateText = formatSimTime(t.timeMs, precisionForRate(t.rate));
     if (this.dateEl.textContent !== dateText) this.dateEl.textContent = dateText;
-    this.pauseBtn.textContent = t.paused && t.jog === 0 ? '▶' : '❚❚';
-    this.reverseBtn.classList.toggle('active', t.direction === -1);
+    const icon = t.paused ? 'play' : 'pause';
+    if (icon !== this.pauseIcon) {
+      this.pauseIcon = icon;
+      this.pauseBtn.innerHTML = ICONS[icon];
+      this.pauseBtn.title = t.paused ? 'Play (Space)' : 'Pause (Space)';
+    }
+    if (!this.scrubbing) {
+      const f = String((t.timeMs - t.range.minMs) / (t.range.maxMs - t.range.minMs));
+      if (this.scrub.value !== f) this.scrub.value = f;
+    }
 
     let warn = '';
-    if (t.hitLimit || t.timeMs <= t.range.minMs || t.timeMs >= t.range.maxMs) warn = 'Reached the edge of the supported time range';
+    if (t.hitLimit || t.timeMs <= t.range.minMs || t.timeMs >= t.range.maxMs) warn = 'Reached the edge of the supported range (1550–2650)';
     const [source, note] = this.ephemerisNote(t.timeMs);
     if (!warn) warn = note;
-    const rateText = `${t.rateLabel()} · ${source}`;
+    const rateText = `${t.paused ? `Paused (${t.rateLabel()})` : t.rateLabel()} · ${source}`;
     if (this.rateEl.textContent !== rateText) this.rateEl.textContent = rateText;
     if (this.warnEl.textContent !== warn) this.warnEl.textContent = warn;
 

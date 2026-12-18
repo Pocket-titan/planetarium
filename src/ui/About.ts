@@ -18,19 +18,20 @@ export class AboutDialog {
       <h2>Solar System</h2>
       <p>
         A real-time 3-D model of the solar system: planets, major moons, 1.6 million asteroids, 4,000 comets
-        and ~20,000 artificial satellites, at any date between 1550 and 2650 (approximate beyond that).
+        and ~20,000 artificial satellites, at any date between 1550 and 2650.
         Positions are computed from published orbits, not animated by hand.
       </p>
       <p class="muted">
-        Keys: <b>/</b> search · <b>Space</b> pause · <b>[ ]</b> slower / faster · <b>R</b> reverse ·
-        <b>N</b> now · <b>0–9</b> Sun…Pluto · <b>Esc</b> clear selection. <b>Share</b> copies a link to the current view.
+        Keys: <b>/</b> search · <b>Space</b> pause · <b>[ ]</b> slower / faster (slowing down past
+        real time runs backwards) · <b>N</b> now · <b>0–9</b> Sun…Pluto · <b>Esc</b> clear selection. The address bar always
+        holds a link to the current view.
       </p>
 
       <h3>Data</h3>
       <ul>
         <li>Planets, Sun and Moon: ${a('https://ssd.jpl.nasa.gov/planets/eph_export.html', 'JPL DE440')} planetary
-          ephemeris (NASA/JPL-Caltech), refitted to 0.5 km. Outside 1550–2650:
-          VSOP87 via ${a('https://github.com/cosinekitty/astronomy', 'Astronomy Engine')}.</li>
+          ephemeris (NASA/JPL-Caltech), refitted to 0.5 km. While it
+          loads: VSOP87 via ${a('https://github.com/cosinekitty/astronomy', 'Astronomy Engine')}.</li>
         <li>Moons: Galilean moons from Astronomy Engine; others from
           ${a('https://ssd.jpl.nasa.gov/sats/elem/', 'JPL mean orbital elements')} calibrated against
           ${a('https://ssd.jpl.nasa.gov/horizons/', 'JPL Horizons')}.</li>

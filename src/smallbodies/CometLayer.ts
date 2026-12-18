@@ -66,9 +66,15 @@ const fragment = /* glsl */ `
   }
 `;
 
+/** Line segments per comet tail, and the most tails drawn at once. */
+const TAIL_SEGMENTS = 16;
+const MAX_TAILS = 512;
+/** How far the tail tip bends away from the Sun, as a fraction of the tail length. */
+const TAIL_BEND = 0.15;
+
 /**
- * ~4k comets, propagated on the CPU every frame (all conic types), drawn as points with a simple
- * anti-sunward tail when close to the Sun. Positions are subtracted from the floating origin in
+ * ~4k comets, propagated on the CPU every frame (all conic types), drawn as points with a tail
+ * when close to the Sun. Positions are subtracted from the floating origin in
  * float64 before upload, so they're precise at any zoom.
  */
 export class CometLayer {
@@ -83,6 +89,7 @@ export class CometLayer {
   private limitMag = 25.5;
   private readonly tmp = new Vector3();
   private readonly tmpVel = new Vector3();
+  private readonly tmpTail = new Vector3();
   private readonly pointScale: number;
 
   constructor(
@@ -134,8 +141,9 @@ export class CometLayer {
     this.group.add(this.points);
 
     const tg = new BufferGeometry();
-    tg.setAttribute('position', new BufferAttribute(new Float32Array(n * 6), 3));
-    tg.setAttribute('color', new BufferAttribute(new Float32Array(n * 8), 4));
+    const verts = Math.min(n, MAX_TAILS) * TAIL_SEGMENTS * 2;
+    tg.setAttribute('position', new BufferAttribute(new Float32Array(verts * 3), 3));
+    tg.setAttribute('color', new BufferAttribute(new Float32Array(verts * 4), 4));
     tg.boundingSphere = new Sphere(new Vector3(), 1e12);
     this.tails = new LineSegments(
       tg,
@@ -193,36 +201,62 @@ export class CometLayer {
       this.alpha[k] = a < 0.004 ? 0 : a;
       S[k] = (2 + 3 * a) * this.pointScale;
 
-      // Tail: trails behind the comet, swept away from the Sun — like a dust tail, which lies
-      // between the anti-sunward direction and the reverse of the comet's motion. Longer when
-      // closer to the Sun and brighter.
-      if (a > 0.03 && r < 5) {
+      // Tail: the path the comet just travelled along its orbit, fading out, bent slightly away
+      // from the Sun towards the tip (dust released earlier drifts outwards). Longer when closer
+      // to the Sun and brighter.
+      if (a > 0.03 && r < 5 && tails < MAX_TAILS) {
         const lenKm = Math.min(0.5, 0.12 / (r * r)) * AU_KM * Math.min(1, a * 2);
-        const v = this.tmpVel;
-        const vl = v.length() || 1;
-        let ux = -v.x / vl + (0.5 * p.x) / r, uy = -v.y / vl + (0.5 * p.y) / r, uz = -v.z / vl + (0.5 * p.z) / r;
-        const ul = Math.hypot(ux, uy, uz) || 1;
-        ux /= ul;
-        uy /= ul;
-        uz /= ul;
-        const o = tails * 6;
-        TP[o] = P[3 * k];
-        TP[o + 1] = P[3 * k + 1];
-        TP[o + 2] = P[3 * k + 2];
-        TP[o + 3] = P[3 * k] + ux * lenKm;
-        TP[o + 4] = P[3 * k + 1] + uy * lenKm;
-        TP[o + 5] = P[3 * k + 2] + uz * lenKm;
-        const oc = tails * 8;
-        TC.set([cr * a, cg * a, cb * a, a, 0, 0, 0, 0], oc);
+        const speedKmPerDay = Math.max(this.tmpVel.length() * AU_KM, 1);
+        const spanDays = lenKm / speedKmPerDay;
+        const ox = p.x / r, oy = p.y / r, oz = p.z / r; // anti-sunward unit vector
+        const vo = tails * TAIL_SEGMENTS * 6;
+        const co = tails * TAIL_SEGMENTS * 8;
+        let px = P[3 * k], py = P[3 * k + 1], pz = P[3 * k + 2];
+        let pa = a;
+        for (let j = 1; j <= TAIL_SEGMENTS; j++) {
+          const f = j / TAIL_SEGMENTS;
+          const q = conicState(c.conic, jdTdb - spanDays * f, this.tmpTail);
+          const bend = TAIL_BEND * lenKm * f * f;
+          const x = q.x * AU_KM + ox * bend - origin.x;
+          const y = q.y * AU_KM + oy * bend - origin.y;
+          const z = q.z * AU_KM + oz * bend - origin.z;
+          const na = a * (1 - f) * (1 - f);
+          const o = vo + (j - 1) * 6;
+          TP[o] = px;
+          TP[o + 1] = py;
+          TP[o + 2] = pz;
+          TP[o + 3] = x;
+          TP[o + 4] = y;
+          TP[o + 5] = z;
+          const oc = co + (j - 1) * 8;
+          TC[oc] = cr * pa;
+          TC[oc + 1] = cg * pa;
+          TC[oc + 2] = cb * pa;
+          TC[oc + 3] = pa;
+          TC[oc + 4] = cr * na;
+          TC[oc + 5] = cg * na;
+          TC[oc + 6] = cb * na;
+          TC[oc + 7] = na;
+          px = x;
+          py = y;
+          pz = z;
+          pa = na;
+        }
         tails++;
       }
     }
     pos.needsUpdate = true;
     size.needsUpdate = true;
     (this.points.geometry.getAttribute('aAlpha') as BufferAttribute).needsUpdate = true;
+    // Upload only the part of the tail buffers in use.
+    const used = tails * TAIL_SEGMENTS * 2;
+    tailPos.clearUpdateRanges();
+    tailPos.addUpdateRange(0, used * 3);
+    tailCol.clearUpdateRanges();
+    tailCol.addUpdateRange(0, used * 4);
     tailPos.needsUpdate = true;
     tailCol.needsUpdate = true;
-    this.tails.geometry.setDrawRange(0, tails * 2);
+    this.tails.geometry.setDrawRange(0, used);
   }
 
   /** Heliocentric position (AU) and velocity (AU/day) of comet `k` at `jdTdb`. */

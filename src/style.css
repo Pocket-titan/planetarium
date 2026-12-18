@@ -4,7 +4,7 @@
   --text: #dfe6f2;
   --muted: #8a96aa;
   --accent: #7fb2ff;
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif;
   color: var(--text);
 }
 
@@ -21,7 +21,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
   gap: 6px;
   margin-left: -4px; /* centre the dot on the body */
   font-size: 12px;
-  letter-spacing: 0.02em;
   color: rgba(223, 230, 242, 0.85);
   text-shadow: 0 0 4px #000, 0 0 2px #000;
   cursor: pointer;
@@ -64,10 +63,10 @@ button.active { border-color: var(--accent); color: #fff; background: rgba(127, 
 .hud-clock .warn:empty { display: none; }
 
 .hud-bodies { top: 110px; left: 14px; width: 150px; }
-.section-title { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; margin: 2px 0 6px; }
+.section-title { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
 .section-title:not(:first-child) { margin-top: 12px; }
-.body-list, .view-list { display: flex; flex-direction: column; gap: 3px; }
-.body-list button, .view-list button { text-align: left; padding: 4px 8px; }
+.body-list { display: flex; flex-direction: column; gap: 3px; }
+.body-list button { text-align: left; padding: 4px 8px; }
 .body-list button::before {
   content: '';
   display: inline-block;
@@ -82,11 +81,13 @@ button.active { border-color: var(--accent); color: #fff; background: rgba(127, 
 .info-title::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--body-color); }
 .info-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; font-variant-numeric: tabular-nums; }
 .info-row span:first-child { color: var(--muted); }
-.info-sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; margin-top: 8px; }
+.info-sub { color: var(--muted); font-size: 12px; font-weight: 600; margin-top: 8px; }
 
-.hud-controls { bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; }
+.hud-controls { bottom: 14px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 8px; }
 .hud-controls .row { display: flex; gap: 6px; align-items: center; }
 .hud-controls [data-act] { min-width: 38px; }
+.hud-controls button.icon { display: inline-flex; align-items: center; justify-content: center; height: 30px; }
+.hud-controls button.icon svg { width: 14px; height: 14px; fill: currentColor; }
 .goto { display: flex; gap: 4px; margin-left: 10px; }
 .goto input {
   font: inherit;
@@ -98,9 +99,13 @@ button.active { border-color: var(--accent); color: #fff; background: rgba(127, 
   padding: 5px 8px;
 }
 .goto input.invalid { border-color: #e06c6c; }
-.jog-row { justify-content: center; }
-.jog { flex: 1; accent-color: var(--accent); }
-.jog-label { color: var(--muted); font-size: 11px; }
+.timeline { position: relative; padding-bottom: 16px; }
+.scrub { display: block; width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.ticks { position: absolute; left: 8px; right: 8px; top: 18px; height: 14px; pointer-events: none; }
+.tick { position: absolute; top: 0; width: 1px; height: 4px; background: var(--muted); opacity: 0.7; }
+.tick.major { height: 6px; }
+.tick .year { position: absolute; top: 7px; left: 0; transform: translateX(-50%); color: var(--muted); font-size: 11px; line-height: 1; font-variant-numeric: tabular-nums; }
+.tick.today { width: 2px; height: 7px; margin-left: -1px; background: var(--accent); opacity: 1; }
 
 
 @media (max-width: 900px) {
@@ -119,7 +124,7 @@ button.active { border-color: var(--accent); color: #fff; background: rgba(127, 
 
 /* --- Asteroid panel -------------------------------------------------------------------- */
 
-.hud-layers .ast-count { text-transform: none; letter-spacing: 0; color: var(--text); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.hud-layers .ast-count { color: var(--text); margin-left: 4px; font-variant-numeric: tabular-nums; }
 .ast-search { position: relative; margin-bottom: 8px; }
 .ast-search input {
   font: inherit;
@@ -172,7 +177,7 @@ button.active { border-color: var(--accent); color: #fff; background: rgba(127, 
 .goto-row.active { background: rgba(127, 178, 255, 0.18); }
 .goto-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .goto-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.goto-kind { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.goto-kind { color: var(--muted); font-size: 12px; }
 .goto-empty { color: var(--muted); font-size: 12px; padding: 6px 9px; }
 
 /* --- Spacecraft labels ------------------------------------------------------------------- */
@@ -189,7 +194,7 @@ dialog.about {
 }
 dialog.about::backdrop { background: rgba(0, 0, 0, 0.55); }
 dialog.about h2 { margin: 0 0 8px; font-size: 18px; }
-dialog.about h3 { margin: 16px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+dialog.about h3 { margin: 16px 0 4px; font-size: 14px; }
 dialog.about ul { margin: 0; padding-left: 18px; }
 dialog.about li { margin: 3px 0; }
 dialog.about a { color: var(--accent); }

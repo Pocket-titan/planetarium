@@ -20,10 +20,6 @@ export const RATE_PRESETS: RatePreset[] = [
   { seconds: 1000 * JULIAN_YEAR_S, label: '1000 years/s' },
 ];
 
-/** Jog slider: |x| in (0,1] maps logarithmically onto this range of rates (sim s per real s). */
-const JOG_MIN = 3600;
-const JOG_MAX = 1000 * JULIAN_YEAR_S;
-
 export interface TimeRange {
   minMs: number;
   maxMs: number;
@@ -40,8 +36,6 @@ export class TimeController {
   /** Index into RATE_PRESETS. */
   presetIndex = 4;
   direction: 1 | -1 = 1;
-  /** Jog value in [-1, 1]; 0 = inactive. Overrides the preset rate while non-zero. */
-  jog = 0;
   /** Set when the last tick hit the edge of the supported range. */
   hitLimit = false;
 
@@ -54,11 +48,11 @@ export class TimeController {
 
   /** Effective rate in simulated seconds per real second (signed, 0 when paused). */
   get rate(): number {
-    if (this.jog !== 0) {
-      const mag = JOG_MIN * Math.pow(JOG_MAX / JOG_MIN, Math.abs(this.jog));
-      return Math.sign(this.jog) * mag;
-    }
-    if (this.paused) return 0;
+    return this.paused ? 0 : this.velocity;
+  }
+
+  /** The set (signed) rate, whether or not time is paused. */
+  get velocity(): number {
     return this.direction * RATE_PRESETS[this.presetIndex].seconds;
   }
 
@@ -66,27 +60,36 @@ export class TimeController {
     const next = this.timeMs + this.rate * realDtSeconds * 1000;
     const clamped = clamp(next, this.range.minMs, this.range.maxMs);
     this.hitLimit = clamped !== next;
-    if (this.hitLimit && this.jog === 0) this.paused = true;
+    if (this.hitLimit) this.paused = true;
     this.timeMs = clamped;
   }
 
+  /**
+   * One step along the signed rate ladder: … −1 day/s, …, −real time, +real time, …, +1 day/s …
+   * Stepping back from the slowest forward rate reverses; further steps run backwards faster.
+   * Doesn't change play/pause.
+   */
   faster(): void {
-    this.presetIndex = Math.min(RATE_PRESETS.length - 1, this.presetIndex + 1);
-    this.paused = false;
+    if (this.direction === 1) this.presetIndex = Math.min(RATE_PRESETS.length - 1, this.presetIndex + 1);
+    else if (this.presetIndex === 0) this.direction = 1;
+    else this.presetIndex--;
   }
 
   slower(): void {
-    this.presetIndex = Math.max(0, this.presetIndex - 1);
-    this.paused = false;
-  }
-
-  reverse(): void {
-    this.direction = this.direction === 1 ? -1 : 1;
-    this.paused = false;
+    if (this.direction === -1) this.presetIndex = Math.min(RATE_PRESETS.length - 1, this.presetIndex + 1);
+    else if (this.presetIndex === 0) this.direction = -1;
+    else this.presetIndex--;
   }
 
   togglePause(): void {
     this.paused = !this.paused;
+    // Playing from the edge of the range in the direction of that edge would stop at once.
+    if (!this.paused && this.atEdge(this.direction)) this.direction = this.direction === 1 ? -1 : 1;
+  }
+
+  /** True if time sits at the range edge that the given direction runs into. */
+  atEdge(direction: 1 | -1): boolean {
+    return direction === 1 ? this.timeMs >= this.range.maxMs : this.timeMs <= this.range.minMs;
   }
 
   setTime(ms: number): void {
@@ -101,35 +104,11 @@ export class TimeController {
     this.paused = false;
   }
 
-  setJog(x: number): void {
-    this.jog = clamp(x, -1, 1);
-  }
-
-  /** Human-readable rate, e.g. "−1 day/s", "paused", or "+37.2 years/s" while jogging. */
+  /** The set rate, e.g. "+1 day/s" or "−real time". */
   rateLabel(): string {
-    if (this.jog === 0) {
-      if (this.paused) return 'paused';
-      const sign = this.direction === 1 ? '+' : '−';
-      return `${sign}${RATE_PRESETS[this.presetIndex].label}`;
-    }
-    return formatRate(this.rate);
+    const sign = this.direction === 1 ? '+' : '−';
+    return `${sign}${RATE_PRESETS[this.presetIndex].label}`;
   }
-}
-
-export function formatRate(rate: number): string {
-  const sign = rate < 0 ? '−' : '+';
-  const r = Math.abs(rate);
-  const units: [number, string][] = [
-    [JULIAN_YEAR_S, 'years'],
-    [DAY_S, 'days'],
-    [3600, 'hours'],
-    [60, 'min'],
-    [1, 's'],
-  ];
-  for (const [size, name] of units) {
-    if (r >= size) return `${sign}${(r / size).toPrecision(3)} ${name}/s`;
-  }
-  return `${sign}${r.toPrecision(3)} s/s`;
 }
 
 /** Milliseconds since the Unix epoch for a UTC calendar date; supports negative years. */
