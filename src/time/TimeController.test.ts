@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { DAY_S } from '../math/constants';
+import { formatSimTime, parseSimTime, precisionForRate, RATE_PRESETS, TimeController, utcMs } from './TimeController';
+
+const range = { minMs: utcMs(-4000, 1, 1), maxMs: utcMs(6000, 1, 1) };
+
+describe('TimeController', () => {
+  it('advances by rate × dt and runs backwards when reversed', () => {
+    const t = new TimeController(range, utcMs(2000, 1, 1));
+    t.presetIndex = RATE_PRESETS.findIndex((p) => p.seconds === DAY_S);
+    t.tick(2);
+    expect(t.timeMs).toBe(utcMs(2000, 1, 3));
+    t.reverse();
+    t.tick(1);
+    expect(t.timeMs).toBe(utcMs(2000, 1, 2));
+  });
+
+  it('does not move when paused, but jog overrides pause', () => {
+    const t = new TimeController(range, 0);
+    t.togglePause();
+    t.tick(1);
+    expect(t.timeMs).toBe(0);
+    t.setJog(-1);
+    t.tick(1);
+    expect(t.timeMs).toBeLessThan(0);
+  });
+
+  it('clamps at the range edge and pauses', () => {
+    const t = new TimeController(range, range.maxMs - 1000);
+    t.presetIndex = RATE_PRESETS.length - 1;
+    t.tick(1);
+    expect(t.timeMs).toBe(range.maxMs);
+    expect(t.paused).toBe(true);
+    expect(t.hitLimit).toBe(true);
+  });
+
+  it('steps rate presets within bounds', () => {
+    const t = new TimeController(range, 0);
+    for (let i = 0; i < 50; i++) t.faster();
+    expect(t.rate).toBe(RATE_PRESETS.at(-1)!.seconds);
+    for (let i = 0; i < 50; i++) t.slower();
+    expect(t.rate).toBe(1);
+  });
+});
+
+describe('date formatting/parsing', () => {
+  it('round-trips modern and negative years', () => {
+    for (const text of ['2026-12-09 15:04 UTC', '−0500-03-21 00:00 UTC', '0000-01-01 12:00 UTC']) {
+      const ms = parseSimTime(text);
+      expect(ms).not.toBeNull();
+      expect(formatSimTime(ms!)).toBe(text);
+    }
+  });
+
+  it('accepts short forms and rejects garbage', () => {
+    expect(parseSimTime('1969-07-20')).toBe(utcMs(1969, 7, 20));
+    expect(parseSimTime('1969-07-20T20:17')).toBe(utcMs(1969, 7, 20, 20, 17));
+    expect(parseSimTime('-1200-1-1')).toBe(utcMs(-1200, 1, 1));
+    expect(parseSimTime('yesterday')).toBeNull();
+    expect(parseSimTime('2020-13-01')).toBeNull();
+  });
+
+  it('formats at every precision', () => {
+    const t = utcMs(2026, 12, 9, 15, 4, 59);
+    expect(formatSimTime(t)).toBe('2026-12-09 15:04 UTC');
+    expect(formatSimTime(t, 'hour')).toBe('2026-12-09 15h UTC');
+    expect(formatSimTime(t, 'day')).toBe('2026-12-09');
+    expect(formatSimTime(t, 'month')).toBe('Dec 2026');
+    expect(formatSimTime(utcMs(-500, 3, 21), 'year')).toBe('−0500');
+  });
+});
+
+describe('precisionForRate', () => {
+  it('never lets the shown digits change more than ~2×/s', () => {
+    expect(precisionForRate(0)).toBe('minute');
+    expect(precisionForRate(60)).toBe('minute');
+    expect(precisionForRate(3600)).toBe('hour');
+    expect(precisionForRate(-DAY_S)).toBe('day');
+    expect(precisionForRate(7 * DAY_S)).toBe('month');
+    expect(precisionForRate(365.25 * DAY_S)).toBe('year');
+  });
+});
