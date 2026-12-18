@@ -60,12 +60,83 @@ const EQUATORIAL_PARENT: Record<number, Astronomy.Body> = {
   9: Astronomy.Body.Pluto,
 };
 
-interface Prepared {
-  el: MoonElements;
-  /** Reference-plane basis in the app's ecliptic frame. */
+/** A reference plane as an orthonormal basis in the app's ecliptic frame (Z = pole). */
+export interface PlaneBasis {
   X: Vector3;
   Y: Vector3;
   Z: Vector3;
+}
+
+interface Prepared extends PlaneBasis {
+  el: MoonElements;
+}
+
+/** Mean orbit: a (km), e, angles in degrees at J2000 TDB, secular rates in deg/day. */
+export interface MeanOrbit {
+  a: number;
+  e: number;
+  i: number;
+  node: number;
+  w: number;
+  M: number;
+}
+export interface MeanRates {
+  node: number;
+  w: number;
+  M: number;
+}
+
+const ECLIPTIC_BASIS: PlaneBasis = { X: new Vector3(1, 0, 0), Y: new Vector3(0, 1, 0), Z: new Vector3(0, 0, 1) };
+const EQJ_TO_ECL = Astronomy.Rotation_EQJ_ECL();
+
+/**
+ * Basis of the plane whose pole has ICRF (J2000 equatorial) coordinates (ra, dec) in degrees,
+ * with X at its ascending node on the J2000 equator (JPL's convention). Null: the J2000 ecliptic.
+ */
+export function planeBasis(ra: number | null, dec: number | null): PlaneBasis {
+  if (ra === null || dec === null) return ECLIPTIC_BASIS;
+  const zEq = new Astronomy.Vector(Math.cos(dec * DEG) * Math.cos(ra * DEG), Math.cos(dec * DEG) * Math.sin(ra * DEG), Math.sin(dec * DEG), Astronomy.MakeTime(0));
+  const xLen = Math.hypot(zEq.x, zEq.y);
+  const xEq = new Astronomy.Vector(-zEq.y / xLen, zEq.x / xLen, 0, zEq.t); // ẑ × pole
+  const toEcl = (v: Astronomy.Vector) => {
+    const r = Astronomy.RotateVector(EQJ_TO_ECL, v);
+    return new Vector3(r.x, r.y, r.z);
+  };
+  const Z = toEcl(zEq).normalize();
+  const X = toEcl(xEq).normalize();
+  return { X, Y: new Vector3().crossVectors(Z, X), Z };
+}
+
+/** Planet-centric position (km) and velocity (km/s) from a precessing mean orbit at `tdbDays` past J2000. */
+export function meanOrbitState(el: MeanOrbit, rates: MeanRates, basis: PlaneBasis, tdbDays: number, pos: Vector3, vel?: Vector3): Vector3 {
+  const t = tdbDays;
+  const M = (el.M + rates.M * t) * DEG;
+  const node = (el.node + rates.node * t) * DEG;
+  const w = (el.w + rates.w * t) * DEG;
+  const nDeg = rates.M + rates.w; // ≈ in-orbit angular rate, for the velocity
+  const inc = el.i * DEG;
+  const E = solveKepler(M, el.e);
+  const cE = Math.cos(E), sE = Math.sin(E), s = Math.sqrt(1 - el.e * el.e);
+  const x = el.a * (cE - el.e), y = el.a * s * sE;
+  // Perifocal → reference plane (classical 3-1-3 rotation), then → ecliptic via the plane basis.
+  const cO = Math.cos(node), sO = Math.sin(node), cw = Math.cos(w), sw = Math.sin(w), ci = Math.cos(inc), si = Math.sin(inc);
+  const P0 = cO * cw - sO * sw * ci, P1 = sO * cw + cO * sw * ci, P2 = sw * si;
+  const Q0 = -cO * sw - sO * cw * ci, Q1 = -sO * sw + cO * cw * ci, Q2 = cw * si;
+  const local = (a: number, b: number, out: Vector3) => {
+    const lx = P0 * a + Q0 * b, ly = P1 * a + Q1 * b, lz = P2 * a + Q2 * b;
+    out.set(
+      basis.X.x * lx + basis.Y.x * ly + basis.Z.x * lz,
+      basis.X.y * lx + basis.Y.y * ly + basis.Z.y * lz,
+      basis.X.z * lx + basis.Y.z * ly + basis.Z.z * lz,
+    );
+  };
+  local(x, y, pos);
+  if (vel) {
+    const nRad = (nDeg * DEG) / DAY_S;
+    const k = (nRad * el.a) / (1 - el.e * cE);
+    local(-k * sE, k * s * cE, vel);
+  }
+  return pos;
 }
 
 /**
@@ -107,24 +178,14 @@ export class MoonModels {
     return id in GALILEAN || this.prepared.has(id);
   }
 
-  /** Reference plane → ecliptic basis: Z = plane pole, X = its ascending node on the J2000 equator. */
-  private referencePlane(el: MoonElements): { X: Vector3; Y: Vector3; Z: Vector3 } {
+  private referencePlane(el: MoonElements): PlaneBasis {
     let ra = el.poleRa, dec = el.poleDec;
     if (ra === null || dec === null) {
       const axis = Astronomy.RotationAxis(EQUATORIAL_PARENT[Math.floor(el.naif / 100)], new Date(Date.UTC(2000, 0, 1, 12)));
       ra = axis.ra * 15;
       dec = axis.dec;
     }
-    const zEq = new Astronomy.Vector(Math.cos(dec * DEG) * Math.cos(ra * DEG), Math.cos(dec * DEG) * Math.sin(ra * DEG), Math.sin(dec * DEG), Astronomy.MakeTime(0));
-    const xLen = Math.hypot(zEq.x, zEq.y);
-    const xEq = new Astronomy.Vector(-zEq.y / xLen, zEq.x / xLen, 0, zEq.t); // ẑ × pole
-    const toEcl = (v: Astronomy.Vector) => {
-      const r = Astronomy.RotateVector(this.eqjToEcl, v);
-      return new Vector3(r.x, r.y, r.z);
-    };
-    const Z = toEcl(zEq).normalize();
-    const X = toEcl(xEq).normalize();
-    return { X, Y: new Vector3().crossVectors(Z, X), Z };
+    return planeBasis(ra, dec);
   }
 
   /** Planet-centric state of a moon at `utcMs` / `tdbDays` (days past J2000 TDB). */
@@ -144,29 +205,7 @@ export class MoonModels {
     const p = this.prepared.get(id);
     if (!p) return false;
     const { el } = p;
-    const t = tdbDays; // elements are referred to J2000 TDB
-    const rates = el.rates ?? { node: 0, w: 0, M: 360 / el.periodDays };
-    const M = (el.M + rates.M * t) * DEG;
-    const node = (el.node + rates.node * t) * DEG;
-    const w = (el.w + rates.w * t) * DEG;
-    const nDeg = rates.M + rates.w; // ≈ in-orbit angular rate, for the velocity
-    const inc = el.i * DEG;
-    const E = solveKepler(M, el.e);
-    const cE = Math.cos(E), sE = Math.sin(E), s = Math.sqrt(1 - el.e * el.e);
-    const x = el.a * (cE - el.e), y = el.a * s * sE;
-    const nRad = (nDeg * DEG) / DAY_S;
-    const k = (nRad * el.a) / (1 - el.e * cE);
-    const vx = -k * sE, vy = k * s * cE;
-    // Perifocal → reference plane (classical 3-1-3 rotation), then → ecliptic via the plane basis.
-    const cO = Math.cos(node), sO = Math.sin(node), cw = Math.cos(w), sw = Math.sin(w), ci = Math.cos(inc), si = Math.sin(inc);
-    const P = [cO * cw - sO * sw * ci, sO * cw + cO * sw * ci, sw * si];
-    const Q = [-cO * sw - sO * cw * ci, -sO * sw + cO * cw * ci, cw * si];
-    const local = (a: number, b: number, out: Vector3) => {
-      const lx = P[0] * a + Q[0] * b, ly = P[1] * a + Q[1] * b, lz = P[2] * a + Q[2] * b;
-      out.set(0, 0, 0).addScaledVector(p.X, lx).addScaledVector(p.Y, ly).addScaledVector(p.Z, lz);
-    };
-    local(x, y, pos);
-    local(vx, vy, vel);
+    meanOrbitState(el, el.rates ?? { node: 0, w: 0, M: 360 / el.periodDays }, p, tdbDays, pos, vel);
     return true;
   }
 }

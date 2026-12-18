@@ -101,3 +101,27 @@ describe('keplerState', () => {
     expect(fd.distanceTo(v)).toBeLessThan(1e-9);
   });
 });
+
+describe('propagateState', () => {
+  it('returns to the start after one period and handles hyperbolas both ways', async () => {
+    const { propagateState } = await import('./kepler');
+    const { Vector3 } = await import('three');
+    const mu = 398600.4418;
+    const r0 = new Vector3(7000, 0, 0), v0 = new Vector3(0, 7.5, 1.0);
+    const a = 1 / (2 / 7000 - v0.lengthSq() / mu);
+    const T = 2 * Math.PI * Math.sqrt((a * a * a) / mu);
+    const r = new Vector3(), v = new Vector3();
+    propagateState(r0, v0, mu, T, r, v);
+    expect(r.distanceTo(r0)).toBeLessThan(1e-3);
+    expect(v.distanceTo(v0)).toBeLessThan(1e-6);
+    // Hyperbolic flyby: forward then back again.
+    const vh = new Vector3(0, 12, 0);
+    propagateState(r0, vh, mu, 20000, r, v);
+    const back = new Vector3(), vb = new Vector3();
+    propagateState(r, v, mu, -20000, back, vb);
+    expect(back.distanceTo(r0)).toBeLessThan(1e-3);
+    // Energy is conserved.
+    const energy = (rr: Vector3, vv: Vector3) => vv.lengthSq() / 2 - mu / rr.length();
+    expect(energy(r, v)).toBeCloseTo(energy(r0, vh), 6);
+  });
+});

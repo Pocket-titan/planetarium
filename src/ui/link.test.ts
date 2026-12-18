@@ -29,6 +29,9 @@ describe('share links', () => {
     expect(encodeLink({ focus: { kind: 'comet', name: '1P/Halley' } })).toBe('focus=comet:1P/Halley');
     expect(decodeLink('focus=comet:1P/Halley', parseSimTime).focus).toEqual({ kind: 'comet', name: '1P/Halley' });
     expect(decodeLink('focus=ast:2024%20YR4', parseSimTime).focus).toEqual({ kind: 'ast', id: '2024 YR4' });
+    expect(encodeLink({ focus: { kind: 'minor', naif: 802 } })).toBe('focus=moon:802');
+    expect(decodeLink('focus=moon:802', parseSimTime).focus).toEqual({ kind: 'minor', naif: 802 });
+    expect(decodeLink('focus=moon', parseSimTime).focus).toEqual({ kind: 'body', id: 'moon' });
     expect(decodeLink('focus=Mars', parseSimTime).focus).toEqual({ kind: 'body', id: 'mars' });
   });
 

@@ -17,7 +17,7 @@ export class AboutDialog {
       <form method="dialog"><button class="about-close" title="Close (Esc)">✕</button></form>
       <h2>Solar System</h2>
       <p>
-        A real-time 3-D model of the solar system: planets, major moons, 1.6 million asteroids, 4,000 comets
+        A real-time 3-D model of the solar system: planets, all ~460 known moons, 1.6 million asteroids, 4,000 comets
         and ~20,000 artificial satellites, at any date between 1550 and 2650.
         Positions are computed from published orbits, not animated by hand.
       </p>
@@ -34,7 +34,9 @@ export class AboutDialog {
           loads: VSOP87 via ${a('https://github.com/cosinekitty/astronomy', 'Astronomy Engine')}.</li>
         <li>Moons: Galilean moons from Astronomy Engine; others from
           ${a('https://ssd.jpl.nasa.gov/sats/elem/', 'JPL mean orbital elements')} calibrated against
-          ${a('https://ssd.jpl.nasa.gov/horizons/', 'JPL Horizons')}.</li>
+          ${a('https://ssd.jpl.nasa.gov/horizons/', 'JPL Horizons')}; sizes from
+          ${a('https://ssd.jpl.nasa.gov/sats/phys_par/', 'JPL satellite physical parameters')}. The small irregular moons
+          start from their Horizons orbit in 2025 and are approximate decades away from it.</li>
         <li>Asteroids and comets: ${a('https://ssd.jpl.nasa.gov/tools/sbdb_query.html', 'JPL Small-Body Database')}.
           Two-body orbits: accurate to ~0.0001 AU near the catalog epoch, drifting over years.</li>
         <li>Artificial satellites: orbital elements and catalog data courtesy of
@@ -49,6 +51,12 @@ export class AboutDialog {
         <li>Moon, Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune:
           ${a('https://www.solarsystemscope.com/textures/', 'Solar System Scope')}, licensed
           ${a('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')} (resized and re-encoded).</li>
+        <li>Moons: Caltech/JPL/USGS Voyager and Viking global mosaics, via
+          ${a('https://maps.jpl.nasa.gov/', 'JPL Solar System Simulator')} (unimaged areas filled with a neutral tone).</li>
+        <li>Phobos and Deimos shapes: Ernst et al. (2023), via the
+          ${a('https://sbmt.jhuapl.edu/shared-files/', 'JHU/APL Small Body Mapping Tool')}.</li>
+        <li>Missions: curated list; trajectories from ${a('https://ssd.jpl.nasa.gov/horizons/', 'JPL Horizons')}; links to
+          Wikipedia and ${a('https://nssdc.gsfc.nasa.gov/nmc/', 'NASA NSSDCA')}. Satellite links: ${a('https://www.n2yo.com/', 'N2YO')}.</li>
       </ul>
 
       <h3>Software</h3>

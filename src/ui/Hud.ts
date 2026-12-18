@@ -7,6 +7,21 @@ export interface HudCallbacks {
   /** Focus the object currently shown in the info panel. */
   onFocusShown(): void;
   onClearSelection(): void;
+  /** A mission was picked from a body's mission list. */
+  onMission(index: number): void;
+  /** A button in the mission panel: 'focus', 'launch', 'arrival' or 'close'. */
+  onMissionAction(action: string): void;
+}
+
+/** One line of a body's mission list. */
+export interface MissionItem {
+  index: number;
+  name: string;
+  /** e.g. "Orbiter · 2005" */
+  detail: string;
+  status: string;
+  hasPath: boolean;
+  selected: boolean;
 }
 
 const ICONS = {
@@ -19,12 +34,28 @@ const ICONS = {
 /** Content of the info panel: label/value rows; a row with an empty value is a sub-heading. */
 export interface PanelData {
   title: string;
+  /** Where the title links to for more information (opens in a new tab). */
+  link?: { url: string; site: string };
   subtitle?: string;
   color: string;
   rows: [string, string][];
   note?: string;
   canFocus: boolean;
   canClear: boolean;
+  /** Missions to this body, if any are known. */
+  missions?: MissionItem[];
+}
+
+/** Content of the mission panel. */
+export interface MissionPanelData {
+  title: string;
+  subtitle: string;
+  link: { url: string; site: string };
+  rows: [string, string][];
+  links: { label: string; url: string }[];
+  note?: string;
+  /** Buttons shown, by action id → label. */
+  actions: [string, string][];
 }
 
 /** Plain-DOM heads-up display: clock, time controls, body list and focus info. */
@@ -35,6 +66,10 @@ export class Hud {
   private readonly infoEl: HTMLElement;
   private readonly infoFocusBtn: HTMLButtonElement;
   private readonly infoClearBtn: HTMLButtonElement;
+  private readonly missionEl: HTMLElement;
+  private readonly missionBody: HTMLElement;
+  private readonly missionActions: HTMLElement;
+  private lastMissionHtml = '';
   private readonly pauseBtn: HTMLButtonElement;
   private pauseIcon = '';
   private readonly scrub: HTMLInputElement;
@@ -62,11 +97,17 @@ export class Hud {
         <div class="section-title">Focus</div>
         <div class="body-list"></div>
       </div>
-      <div class="hud hud-info">
-        <div class="info-body"></div>
-        <div class="info-actions">
-          <button data-info="focus">Focus</button>
-          <button data-info="clear" title="Clear selection (Esc)">✕</button>
+      <div class="hud-right">
+        <div class="hud hud-info">
+          <div class="info-body"></div>
+          <div class="info-actions">
+            <button data-info="focus">Focus</button>
+            <button data-info="clear" title="Clear selection (Esc)">✕</button>
+          </div>
+        </div>
+        <div class="hud hud-mission" hidden>
+          <div class="mission-body"></div>
+          <div class="info-actions mission-actions"></div>
         </div>
       </div>
       <div class="hud hud-controls">
@@ -76,7 +117,7 @@ export class Hud {
           <button data-act="faster" class="icon" title="Faster; while running backwards, slows down ( ] )">${ICONS.forward}</button>
           <button data-act="now" title="Jump to now and play in real time (N)">Now</button>
           <form class="goto">
-            <input name="date" placeholder="YYYY-MM-DD [HH:MM]" spellcheck="false" autocomplete="off" />
+            <input name="date" placeholder="e.g. 1969-07-20 or 2030" spellcheck="false" autocomplete="off" />
             <button type="submit">Go</button>
           </form>
         </div>
@@ -86,8 +127,6 @@ export class Hud {
           <div class="ticks"></div>
         </div>
       </div>
-      <div class="credits-line">Data: NASA/JPL, CelesTrak · Textures: NASA, Solar System Scope (CC BY 4.0) ·
-        <button class="link-button about-open">About &amp; credits</button></div>
       `,
     );
 
@@ -100,6 +139,17 @@ export class Hud {
     this.infoClearBtn = $('[data-info="clear"]');
     this.infoFocusBtn.addEventListener('click', () => cb.onFocusShown());
     this.infoClearBtn.addEventListener('click', () => cb.onClearSelection());
+    this.infoEl.addEventListener('click', (ev) => {
+      const item = (ev.target as HTMLElement).closest<HTMLElement>('[data-mission]');
+      if (item) cb.onMission(Number(item.dataset.mission));
+    });
+    this.missionEl = $('.hud-mission');
+    this.missionBody = $('.mission-body');
+    this.missionActions = $('.mission-actions');
+    this.missionActions.addEventListener('click', (ev) => {
+      const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
+      if (btn) cb.onMissionAction(btn.dataset.action!);
+    });
     this.pauseBtn = $('[data-act="pause"]');
 
     const list = $('.body-list');
@@ -198,18 +248,45 @@ export class Hud {
       this.lastInfoHtml = html;
     }
     this.infoFocusBtn.style.display = info.canFocus ? '' : 'none';
+    this.infoFocusBtn.parentElement!.style.display = info.canFocus || info.canClear ? '' : 'none';
     this.infoClearBtn.style.display = info.canClear ? '' : 'none';
   }
 
+
+  /** Show (or with null, hide) the mission panel. */
+  updateMission(data: MissionPanelData | null): void {
+    this.missionEl.hidden = !data;
+    if (!data) {
+      this.lastMissionHtml = '';
+      return;
+    }
+    const html =
+      renderPanel({ title: data.title, subtitle: data.subtitle, link: data.link, color: '#ffb454', rows: data.rows, note: data.note, canFocus: false, canClear: false }) +
+      (data.links.length
+        ? `<div class="mission-links">${data.links.map((l) => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener">${escapeHtml(l.label)}${EXTERNAL_ICON}</a>`).join('')}</div>`
+        : '');
+    if (html !== this.lastMissionHtml) {
+      this.missionBody.innerHTML = html;
+      this.lastMissionHtml = html;
+    }
+    const actions = data.actions.map(([id, label]) => `<button data-action="${id}"${id === 'close' ? ' title="Close (Esc)"' : ''}>${escapeHtml(label)}</button>`).join('');
+    if (this.missionActions.innerHTML !== actions) this.missionActions.innerHTML = actions;
+  }
 }
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }
 
+const EXTERNAL_ICON =
+  '<svg class="ext" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5M14 2 7 9M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5"/></svg>';
+
 function renderPanel(p: PanelData): string {
+  const title = p.link
+    ? `<a href="${escapeHtml(p.link.url)}" target="_blank" rel="noopener" title="More about ${escapeHtml(p.title)} on ${escapeHtml(p.link.site)}">${escapeHtml(p.title)}${EXTERNAL_ICON}</a>`
+    : escapeHtml(p.title);
   return (
-    `<div class="info-title" style="--body-color:${p.color}">${escapeHtml(p.title)}</div>` +
+    `<div class="info-title" style="--body-color:${p.color}">${title}</div>` +
     (p.subtitle ? `<div class="info-subtitle">${escapeHtml(p.subtitle)}</div>` : '') +
     p.rows
       .map(([k, v]) =>
@@ -218,7 +295,24 @@ function renderPanel(p: PanelData): string {
           : `<div class="info-row"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`,
       )
       .join('') +
-    (p.note ? `<div class="info-note">${escapeHtml(p.note)}</div>` : '')
+    (p.note ? `<div class="info-note">${escapeHtml(p.note)}</div>` : '') +
+    (p.missions?.length ? renderMissions(p.missions) : '')
+  );
+}
+
+function renderMissions(items: MissionItem[]): string {
+  return (
+    `<div class="info-sub">Missions (${items.length})</div><div class="mission-list">` +
+    items
+      .map(
+        (m) =>
+          `<button class="mission-item${m.selected ? ' active' : ''}" data-mission="${m.index}" title="${m.hasPath ? 'Show the trajectory' : 'No trajectory available'}">` +
+          `<span class="status-dot ${m.status.replace(' ', '-')}"></span>` +
+          `<span class="m-name">${escapeHtml(m.name)}</span><span class="m-detail">${escapeHtml(m.detail)}</span>` +
+          `${m.hasPath ? '<span class="m-path" aria-label="trajectory available">⤳</span>' : ''}</button>`,
+      )
+      .join('') +
+    '</div>'
   );
 }
 

@@ -9,7 +9,8 @@ npm test           # unit tests (vitest)
 npm run build      # typecheck + production build
 npm run data             # all catalogs below
 npm run data:ephemeris   # JPL DE440 (kernel ~120 MB, auto-downloaded) → re-fitted chunks (22.8 MB)
-npm run data:moons       # JPL mean elements + Horizons calibration → public/data/moons
+npm run data:moons       # JPL mean elements + Horizons calibration → public/data/moons (~15 min)
+npm run data:missions    # tools/missions.py + Horizons trajectories → public/data/missions (~45 min)
 npm run data:asteroids   # JPL SBDB, ~110 MB cached in data/raw → public/data/asteroids (25.6 MB orbits + 11 MB names)
 npm run data:comets      # JPL SBDB → public/data/comets (0.2 MB gzipped)
 npm run data:satellites  # CelesTrak GP + SATCAT, cached 2 h → public/data/satellites (1.2 MB gzipped)
@@ -33,6 +34,10 @@ What a visitor downloads: ~0.2 MB code, 3.4 MB textures, 2 MB ephemeris (one cen
 comets, then asteroids streamed brightest-first (26 MB on desktop; 8 MB on phones, which start with the
 brightest ~500k). Asteroid names (11 MB) only load when the search is used.
 
+**Missions:** the info panel of the Sun, a planet, moon, asteroid or comet lists the missions to it; click one to
+see its trajectory (from JPL Horizons, where it has the craft) and a panel with dates, status and links. Missions
+are also in the search box. Nothing mission-related is drawn otherwise.
+
 **Controls:** drag to rotate · right-drag to pan · scroll to zoom · click a label or list entry to focus ·
 `/` go to anything (planets, moons, comets, asteroids, satellites) · `Space` play/pause · `[` `]` slower/faster (slowing down past real time runs backwards) · `N` now · `0`–`9` focus planets (0 = Sun) · `M` Moon ·
 click an asteroid, comet or satellite to select it · `F` focus selection · `Esc` clear ·
@@ -40,7 +45,7 @@ drag the timeline to move through 1550–2650 · type a date (e.g. `1969-07-20 2
 
 **Share links** (the address bar always holds one for the current view):
 `?t=1969-07-20T20:17Z&focus=moon&rate=1h` · `?focus=sat:25544` (NORAD ID) · `?focus=comet:1P/Halley&t=1986-02-09` ·
-`?focus=ast:99942` (number) or `ast:2024 YR4` (designation) · `&paused=1` · `&d=42000` (camera distance, km) ·
+`?focus=ast:99942` (number) or `ast:2024 YR4` (designation) · `?focus=moon:802` (smaller moons, by NAIF ID) · `&paused=1` · `&d=42000` (camera distance, km) ·
 rates `1s 1m 1h 6h 1d 1w 1mo 1y 10y 100y 1000y`, prefix `-` to run backwards.
 
 ## Layout
@@ -52,6 +57,10 @@ src/
   ephemeris/ChebyshevEphemeris.ts   DE440 chunk loader + Chebyshev evaluation
   ephemeris/PlanetaryEphemeris.ts   DE440 / VSOP87 / moons combined provider
   ephemeris/moons.ts                moon models (L1.2 Galilean, calibrated mean elements)
+  smallbodies/MinorMoonLayer.ts     the ~440 smaller moons as points
+  missions/MissionCatalog.ts        mission catalog; trajectory sampling (two-body from the nearest sample)
+  missions/MissionView.ts           selected mission: craft marker, cruise path, path near a planet
+  ui/links.ts                       info-panel title links (Wikipedia, JPL SBDB, N2YO)
   ephemeris/timescales.ts           UTC → TT → TDB
   spacecraft/SpacecraftLayer.ts     Horizons trajectories, Hermite interpolation (not used by the app)
   ephemeris/bodies.ts               body catalogue (radii, GM, colours, rings)
@@ -77,6 +86,9 @@ tools/build_comets.py               SBDB → comets.json.gz
 tools/build_satellites.py           CelesTrak → catalog.json.gz
 tools/build_ephemeris.py            DE440 SPK → re-fitted Chebyshev chunks
 tools/build_moons.py                moon elements (JPL table + Horizons calibration)
+tools/build_minor_moons.py          the ~440 smaller moons (JPL table + Horizons)
+tools/missions.py                   curated mission list (targets, dates, status, links)
+tools/build_missions.py             mission catalog + spacecraft trajectories from Horizons
 tools/build_spacecraft.py           Horizons → spacecraft trajectories
 tools/refresh_data.py               refresh due catalogs in a local checkout
 .github/workflows/deploy.yml        build data + test + deploy to GitHub Pages

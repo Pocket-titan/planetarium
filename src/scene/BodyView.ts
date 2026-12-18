@@ -60,6 +60,9 @@ export class BodyView {
   private readonly orbitPositions: Float32Array | null = null;
   private readonly orbitMaterial: LineBasicMaterial | null = null;
 
+  /** Starts the texture download (set until it has been called). */
+  private loadTexture: (() => void) | null = null;
+
   /** Projected radius of the sphere in pixels, updated each frame. */
   pixelRadius = 0;
   /** Distance from camera in km, updated each frame. */
@@ -77,12 +80,20 @@ export class BodyView {
       ? new MeshBasicMaterial({ color: new Color('#fff4d6') })
       : new MeshStandardMaterial({ color: def.texture ? 0xffffff : color, roughness: 1, metalness: 0 });
     if (def.texture && material instanceof MeshStandardMaterial) {
-      new TextureLoader().load(def.texture, (tex) => {
-        tex.colorSpace = SRGBColorSpace;
-        tex.anisotropy = 8;
-        material.map = tex;
-        material.needsUpdate = true;
-      });
+      this.loadTexture = () => {
+        this.loadTexture = null;
+        if (def.shape) void applyShape(geometry, def.shape);
+        new TextureLoader().load(def.texture!, (tex) => {
+          tex.colorSpace = SRGBColorSpace;
+          tex.anisotropy = 8;
+          material.map = tex;
+          material.color.set(0xffffff);
+          material.needsUpdate = true;
+        });
+      };
+      // Planets load straight away; moons once they are big enough on screen to show it.
+      if (!def.lazyTexture) this.loadTexture();
+      else material.color.set(color);
     }
     const mesh = new Mesh(geometry, material);
     mesh.name = def.name;
@@ -145,6 +156,7 @@ export class BodyView {
     this.pixelRadius = (this.def.radiusKm / Math.max(this.cameraDistance, 1e-9) / fovScale) * (viewportHeight / 2);
     // Once the sphere is a few pixels wide the marker dot only gets in the way.
     this.dotEl.style.visibility = this.pixelRadius > 3 ? 'hidden' : 'visible';
+    if (this.loadTexture && this.pixelRadius > 6) this.loadTexture();
   }
 
   setLabelVisible(visible: boolean): void {
@@ -217,4 +229,42 @@ function makeRings(innerKm: number, outerKm: number, tint: Color): Mesh {
     metalness: 0,
   });
   return new Mesh(geometry, material);
+}
+
+/**
+ * Deform a sphere into a shape model: `url` holds a lat/lon grid of radii (km) in the body-fixed
+ * frame (+X prime meridian, +Z north, east longitude). Sphere vertices keep their UVs, so the
+ * equirectangular texture still maps by latitude and longitude.
+ */
+async function applyShape(geometry: SphereGeometry, url: string): Promise<void> {
+  let grid: { latStepDeg: number; lat0: number; lon0: number; radiiKm: number[][] };
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    grid = await res.json();
+  } catch (err) {
+    console.warn('[shape]', url, err);
+    return;
+  }
+  const { latStepDeg: step, lat0, lon0, radiiKm: R } = grid;
+  const rows = R.length, cols = R[0].length;
+  const radius = (latDeg: number, lonDeg: number) => {
+    const fy = Math.min(rows - 1.000001, Math.max(0, (latDeg - lat0) / step));
+    const fx = Math.min(cols - 1.000001, Math.max(0, (lonDeg - lon0) / step));
+    const i = Math.floor(fy), j = Math.floor(fx), ty = fy - i, tx = fx - j;
+    return (R[i][j] * (1 - tx) + R[i][j + 1] * tx) * (1 - ty) + (R[i + 1][j] * (1 - tx) + R[i + 1][j + 1] * tx) * ty;
+  };
+  const pos = geometry.getAttribute('position') as BufferAttribute;
+  const v = new Vector3();
+  for (let k = 0; k < pos.count; k++) {
+    v.fromBufferAttribute(pos, k).normalize();
+    // three.js sphere axes: +Y north, +X 0° longitude, −Z 90°E.
+    const lat = Math.asin(Math.max(-1, Math.min(1, v.y))) / DEG;
+    const lon = Math.atan2(-v.z, v.x) / DEG;
+    v.multiplyScalar(radius(lat, lon));
+    pos.setXYZ(k, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
 }

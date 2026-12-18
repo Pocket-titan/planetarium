@@ -47,9 +47,9 @@ MOON_GM = {401: 7.1e-4, 402: 9.6e-5, 501: 5959.9, 502: 3202.7, 503: 9887.8, 504:
            801: 1428.5, 901: 106.1}
 
 
-def horizons_state(naif: int, jd: float = 2451545.0) -> list[float]:
-    """Planet-centred geometric state (ecliptic J2000, km, km/s) from JPL Horizons."""
-    planet = naif // 100 * 100 + 99
+def horizons_state(naif: int, jd: float = 2451545.0, planet_index: int | None = None, center: int | None = None) -> list[float]:
+    """Planet-centred (or `center`-centred) geometric state (ecliptic J2000, km, km/s) from JPL Horizons."""
+    planet = center if center is not None else (planet_index or naif // 100) * 100 + 99
     params = {"format": "text", "COMMAND": f"'{naif}'", "EPHEM_TYPE": "VECTORS", "CENTER": f"'500@{planet}'",
               "START_TIME": f"'JD{jd}'", "STOP_TIME": f"'JD{jd + 0.01}'", "STEP_SIZE": "'1 d'", "REF_PLANE": "ECLIPTIC",
               "REF_SYSTEM": "J2000", "OUT_UNITS": "KM-S", "VEC_TABLE": "2", "TIME_TYPE": "TDB"}

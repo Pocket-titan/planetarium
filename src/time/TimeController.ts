@@ -204,16 +204,17 @@ export function formatSimTime(ms: number, precision: ClockPrecision = 'minute'):
 }
 
 /**
- * Parse "YYYY-MM-DD", "YYYY-MM-DD HH:MM[:SS]" or "YYYY-MM-DDTHH:MM", with an optional
- * leading minus sign on the year. Returns null if the text isn't a valid date.
+ * Parse "YYYY", "YYYY-MM", "YYYY-MM-DD", "YYYY-MM-DD HH:MM[:SS]" or "YYYY-MM-DDTHH:MM", with an
+ * optional leading minus sign on the year; a missing month or day means the first. Returns null
+ * if the text isn't a valid date.
  */
 export function parseSimTime(text: string): number | null {
   const m = text
     .trim()
     .replace('−', '-')
-    .match(/^(-?\d{1,6})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s*UTC|Z)?$/i);
+    .match(/^(-?\d{1,6})(?:-(\d{1,2})(?:-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?)?)?(?:\s*UTC|Z)?$/i);
   if (!m) return null;
-  const [, y, mo, d, h = '0', mi = '0', s = '0'] = m;
+  const [, y, mo = '1', d = '1', h = '0', mi = '0', s = '0'] = m;
   const month = Number(mo);
   const day = Number(d);
   if (month < 1 || month > 12 || day < 1 || day > 31 || Number(h) > 23 || Number(mi) > 59 || Number(s) > 59) {

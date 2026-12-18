@@ -14,7 +14,7 @@ import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { ChebyshevEphemeris } from './ephemeris/ChebyshevEphemeris';
 import { MoonModels } from './ephemeris/moons';
 import { PlanetaryEphemeris } from './ephemeris/PlanetaryEphemeris';
-import { BODIES, BODY_BY_ID, isMoon, type BodyId } from './ephemeris/bodies';
+import { BODIES, BODY_BY_ID, CHARON_MASS_FRACTION, isMoon, type BodyId } from './ephemeris/bodies';
 import type { Orientation, State } from './ephemeris/types';
 import { AU_KM, DAY_S, JULIAN_YEAR_S } from './math/constants';
 import { conicPath, conicState, GAUSS_K, keplerToConic, radToDeg, stateToElements, type ConicElements } from './math/kepler';
@@ -26,11 +26,15 @@ import { createStarfield } from './scene/Starfield';
 import { AsteroidLayer, type AsteroidInfo } from './smallbodies/AsteroidLayer';
 import { CLASS_CODES, CLASS_NAMES, groupOfClass } from './smallbodies/classes';
 import { COMET_CLASS_NAMES, COMET_COLOR, CometLayer } from './smallbodies/CometLayer';
+import { bodyLink, cometDesignation, minorMoonLink, satelliteLink, sbdbLink, type InfoLink } from './ui/links';
+import { MissionCatalog, missionLinks, roleAt, STATUS_LABEL, Trajectory, CENTER_BODY, type CraftState } from './missions/MissionCatalog';
+import { MISSION_COLOR, MissionView } from './missions/MissionView';
+import { MINOR_MOON_COLOR, MinorMoonLayer } from './smallbodies/MinorMoonLayer';
 import { SelectionView, type PathFiller } from './smallbodies/SelectionView';
 import { jdTdb, tdbSecondsPastJ2000 } from './ephemeris/timescales';
 import { formatSimTime, parseSimTime, TimeController, utcMs } from './time/TimeController';
 import { AsteroidPanel } from './ui/AsteroidPanel';
-import { formatDistance, formatPeriod, Hud, type PanelData } from './ui/Hud';
+import { formatDistance, formatPeriod, Hud, type MissionItem, type MissionPanelData, type PanelData } from './ui/Hud';
 import { normalizeName, matchScore } from './ui/fuzzy';
 import { GoToBox, type GoToResult } from './ui/GoToBox';
 import { LayersPanel } from './ui/LayersPanel';
@@ -43,17 +47,18 @@ import './style.css';
 
 /**
  * Anything the camera can focus on or the user can select: a major body, or a small object by
- * kind and catalog index (asteroid, comet, artificial satellite).
+ * kind and catalog index (asteroid, comet, artificial satellite, one of the smaller moons, mission).
  */
-type SmallKey = `ast:${number}` | `com:${number}` | `sat:${number}`;
+type SmallKey = `ast:${number}` | `com:${number}` | `sat:${number}` | `mn:${number}` | `msn:${number}`;
 type TargetKey = BodyId | SmallKey;
 const isSmall = (k: TargetKey): k is SmallKey => k.includes(':');
 const parseSmall = (k: SmallKey) => {
   const [kind, index] = k.split(':');
-  return { kind: kind as 'ast' | 'com' | 'sat', index: Number(index) };
+  return { kind: kind as 'ast' | 'com' | 'sat' | 'mn' | 'msn', index: Number(index) };
 };
 
 const EARTH_RADIUS_KM = 6378.137;
+const J2000_JD = 2451545.0;
 
 // --- Ephemeris & time --------------------------------------------------------------------
 const base = import.meta.env.BASE_URL;
@@ -131,7 +136,21 @@ const labelPriority = [...BODIES].sort((a, b) => {
 const asteroids = new AsteroidLayer(`${base}data/asteroids`, pixelRatio);
 const comets = new CometLayer(`${base}data/comets/comets.json.gz`, pixelRatio);
 const satellites = new SatelliteLayer(`${base}data/satellites/catalog.json.gz`, pixelRatio);
-scene.add(asteroids.group, comets.group, satellites.group);
+const minorMoons = new MinorMoonLayer(`${base}data/moons/minor.json.gz`, pixelRatio, (k) => void goToTarget(`mn:${k}`));
+scene.add(asteroids.group, comets.group, satellites.group, minorMoons.group);
+
+// --- Missions: listed in body panels; a mission's trajectory is only drawn while it is open. ---
+const missions = new MissionCatalog(`${base}data/missions`);
+const missionsLoaded = missions.load();
+const missionView = new MissionView(() => {
+  if (missionIndex !== null) focusOn(`msn:${missionIndex}`);
+});
+scene.add(missionView.root);
+let missionIndex: number | null = null;
+let missionTraj: Trajectory | null = null;
+/** The body whose panel stays in view while a mission is open (where it was picked from). */
+let missionContext: TargetKey | null = null;
+const craft: CraftState = { center: 'sun', centerId: 10, rel: new Vector3(), vel: new Vector3(), inFlight: false };
 const selectionView = new SelectionView();
 scene.add(selectionView.root);
 
@@ -165,11 +184,28 @@ function smallState(key: SmallKey): SmallState {
   if (s) return s;
   s = { pos: new Vector3(), vel: new Vector3(), rel: new Vector3(), ok: true };
   const { kind, index } = parseSmall(key);
-  if (kind === 'sat') {
+  if (kind === 'msn') {
+    // Before launch (or without a trajectory) the craft is shown nowhere; the camera waits at Earth.
+    if (missionTraj && index === missionIndex && frameJdTdb - J2000_JD >= missionTraj.t0) {
+      missionTraj.stateAt(frameJdTdb - J2000_JD, craft);
+      s.rel.copy(craft.rel);
+      s.pos.copy(rt(craft.center).state.pos).add(craft.rel);
+      s.vel.copy(craft.vel).add(rt(craft.center).state.vel);
+      s.ok = craft.inFlight;
+    } else {
+      s.pos.copy(rt('earth').state.pos);
+      s.ok = false;
+    }
+  } else if (kind === 'sat') {
     const earth = rt('earth').state;
     s.ok = satellites.stateOf(index, time.timeMs, s.rel, s.vel, frameTeme);
     s.pos.copy(earth.pos).add(s.rel);
     s.vel.add(earth.vel);
+  } else if (kind === 'mn') {
+    const planet = rt(minorMoons.moons[index].planet).state;
+    minorMoons.relState(index, frameJdTdb - 2451545.0, s.rel, s.vel);
+    s.pos.copy(minorMoonCenter(minorMoons.moons[index].planet, new Vector3())).add(s.rel);
+    s.vel.add(planet.vel);
   } else {
     const conic = conicOf(key);
     if (conic) {
@@ -181,6 +217,16 @@ function smallState(key: SmallKey): SmallState {
   }
   smallCache.set(key, s);
   return s;
+}
+
+/**
+ * World position of the point a smaller moon orbits: the planet's centre, except for Pluto, whose
+ * small moons circle the Pluto–Charon barycentre (tools/build_minor_moons.py fits them that way).
+ */
+function minorMoonCenter(planet: BodyId, out: Vector3): Vector3 {
+  out.copy(rt(planet).state.pos);
+  if (planet === 'pluto') out.lerp(rt('charon').state.pos, CHARON_MASS_FRACTION);
+  return out;
 }
 
 function select(key: SmallKey): void {
@@ -196,6 +242,8 @@ function select(key: SmallKey): void {
     });
   } else if (kind === 'com') {
     selectionView.show(COMET_COLOR, comets.comets[index].name);
+  } else if (kind === 'mn') {
+    selectionView.show(MINOR_MOON_COLOR, minorMoons.moons[index].name);
   } else {
     const rec = satellites.record(index)!;
     selectionView.show(SAT_CATEGORIES[SAT_CATEGORY_INDEX[rec.cat] ?? 8].color, rec.OBJECT_NAME);
@@ -227,6 +275,22 @@ function selectionPath(key: SmallKey, s: SmallState): PathFiller {
       return written;
     };
   }
+  if (kind === 'mn') {
+    // One revolution around the planet, relative to the moon's current position.
+    return (out) => {
+      const n = Math.min(361, out.length / 3);
+      const period = minorMoons.periodDays(index);
+      const t0 = frameJdTdb - 2451545.0;
+      const p = new Vector3();
+      for (let k = 0; k < n; k++) {
+        minorMoons.relState(index, t0 + (k / (n - 1)) * period, p);
+        out[3 * k] = p.x - s.rel.x;
+        out[3 * k + 1] = p.y - s.rel.y;
+        out[3 * k + 2] = p.z - s.rel.z;
+      }
+      return n;
+    };
+  }
   const conic = conicOf(key)!;
   return (out) => conicPath(conic, frameJdTdb, AU_KM, s.pos, out);
 }
@@ -243,17 +307,27 @@ function targetPosition(key: TargetKey): Vector3 {
 }
 
 function targetRadius(key: TargetKey): number {
-  if (!isSmall(key)) return BODY_BY_ID[key].radiusKm;
-  const { kind } = parseSmall(key);
-  if (kind === 'sat') return 0.02;
+  // Irregular shapes reach well past their mean radius (Phobos: 13.8 km vs 11.1 km).
+  if (!isSmall(key)) return BODY_BY_ID[key].radiusKm * (BODY_BY_ID[key].shape ? 1.35 : 1);
+  const { kind, index } = parseSmall(key);
+  if (kind === 'sat' || kind === 'msn') return 0.02;
   if (kind === 'com') return 2;
+  if (kind === 'mn') return minorMoons.moons[index].radiusKm ?? 2;
   const d = selected === key ? selectedInfo?.diameterKm : null;
   return d ? d / 2 : 0.5;
 }
 
 function defaultViewDistance(key: TargetKey): number {
   if (isSmall(key)) {
-    const kind = parseSmall(key).kind;
+    const { kind, index } = parseSmall(key);
+    if (kind === 'msn') {
+      // Near a planet or moon: frame the craft and the body; in cruise: a view of its path.
+      const s = smallState(key);
+      if (!s.ok) return 5e7;
+      return craft.centerId === 10 ? 3e7 : Math.min(5e7, Math.max(2000, craft.rel.length() * 2.5));
+    }
+    // A smaller moon: close enough to see it move against its planet.
+    if (kind === 'mn') return Math.min(2e6, Math.max(2e4, minorMoons.moons[index].orbit.a * 0.4));
     return kind === 'sat' ? 2500 : 2e6;
   }
   const def = BODY_BY_ID[key];
@@ -295,6 +369,8 @@ const hud = new Hud(
       if (selected) focusOn(selected);
     },
     onClearSelection: clearSelection,
+    onMission: (i) => openMission(i, true),
+    onMissionAction,
   },
 );
 hud.setFocus(rig.focus);
@@ -309,6 +385,7 @@ const satellitePanel = new SatellitePanel(layers.add('sat', 'Satellites'), satel
 const asteroidsLoaded = asteroids.load();
 const cometsLoaded = comets.load();
 const satellitesLoaded = satellites.load();
+const minorMoonsLoaded = minorMoons.load();
 
 // --- Go to: one fuzzy search over everything ----------------------------------------------
 interface SearchEntry {
@@ -337,7 +414,13 @@ function getSmallEntries(): SearchEntry[] {
     const name = `${o.OBJECT_NAME} (${o.NORAD_CAT_ID})`;
     out.push({ key: `sat:${i}`, name, norm: normalizeName(name), kind: 'Satellite', color: SAT_CATEGORIES[SAT_CATEGORY_INDEX[o.cat] ?? 8].color });
   });
-  if (comets.count && satellites.catalog) smallEntries = out;
+  minorMoons.moons.forEach((m, i) =>
+    out.push({ key: `mn:${i}`, name: m.name, norm: normalizeName(m.name), kind: `Moon of ${BODY_BY_ID[m.planet].name}`, color: MINOR_MOON_COLOR }),
+  );
+  missions.missions.forEach((m, i) =>
+    out.push({ key: `msn:${i}`, name: m.name, norm: normalizeName(m.name), kind: `Mission · ${m.agency}`, color: MISSION_COLOR }),
+  );
+  if (comets.count && satellites.catalog && minorMoons.count && missions.missions.length) smallEntries = out;
   return out;
 }
 
@@ -353,7 +436,7 @@ function searchEverything(query: string, limit: number): GoToResult[] {
   // Numbered names ("433 Eros", "1P/Halley") also score as if the number weren't there.
   const unnumbered = (n: string) => n.replace(/^\d+[pdi]? /, '');
   for (const e of getSmallEntries()) {
-    const comet = e.kind === 'Comet';
+    const comet = e.kind === 'Comet' || e.key.startsWith('mn:') || e.key.startsWith('msn:');
     const sc = comet ? Math.max(matchScore(q, e.norm, true), matchScore(q, unnumbered(e.norm), true)) : matchScore(q, e.norm, false);
     if (sc) scored.push({ r: e, score: sc + (comet ? 1 : 0) });
   }
@@ -382,6 +465,7 @@ const goTo = new GoToBox(
 async function goToTarget(key: TargetKey, distance?: number): Promise<void> {
   if (isSmall(key)) {
     const { kind, index } = parseSmall(key);
+    if (kind === 'msn') return openMission(index, true, distance);
     if (kind === 'ast' && !(await asteroids.ensureLoaded(index))) return;
     select(key);
   }
@@ -400,6 +484,16 @@ async function resolveLinkFocus(f: FocusRef): Promise<SmallKey | null> {
     const want = normalizeName(f.name);
     const i = comets.comets.findIndex((c) => c.name === f.name || normalizeName(c.name) === want);
     return i >= 0 ? `com:${i}` : null;
+  }
+  if (f.kind === 'mission') {
+    await missionsLoaded;
+    const i = missions.indexOf(f.id);
+    return i >= 0 ? `msn:${i}` : null;
+  }
+  if (f.kind === 'minor') {
+    await minorMoonsLoaded;
+    const i = minorMoons.moons.findIndex((m) => m.naif === f.naif);
+    return i >= 0 ? `mn:${i}` : null;
   }
   if (f.kind === 'ast') {
     await asteroidsLoaded;
@@ -425,6 +519,8 @@ async function currentLink(): Promise<string> {
     const { kind, index } = parseSmall(key);
     if (kind === 'sat') focus = { kind: 'sat', norad: Number(satellites.record(index)!.NORAD_CAT_ID) };
     else if (kind === 'com') focus = { kind: 'comet', name: comets.comets[index].name };
+    else if (kind === 'mn') focus = { kind: 'minor', naif: minorMoons.moons[index].naif };
+    else if (kind === 'msn') focus = { kind: 'mission', id: missions.missions[index].id };
     else {
       const info = await asteroids.info(index);
       if (info) focus = { kind: 'ast', id: asteroidLinkId(info.name) };
@@ -480,7 +576,8 @@ window.addEventListener('keydown', (ev) => {
       if (selected) focusOn(selected);
       break;
     case 'Escape':
-      clearSelection();
+      if (selected || missionIndex === null) clearSelection();
+      else closeMission();
       break;
     case '/':
       goTo.focus();
@@ -501,6 +598,8 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   const w = rect.width, h = rect.height;
   const candidates: { key: SmallKey; distPx: number }[] = [];
   rig.inSceneSpace(() => {
+    const moon = minorMoons.pick(camera, x, y, w, h);
+    if (moon) candidates.push({ key: `mn:${moon.index}`, distPx: moon.distPx - 1.5 });
     const sat = satellites.pick(camera, x, y, w, h);
     if (sat) candidates.push({ key: `sat:${sat.index}`, distPx: sat.distPx - 1 }); // slight preference
     const com = comets.pick(camera, x, y, w, h);
@@ -530,6 +629,34 @@ const sunState: State = { pos: new Vector3(), vel: new Vector3() };
 const tmpR = new Vector3();
 const tmpV = new Vector3();
 const projected = new Vector3();
+/** Planet centres relative to the floating origin, for the smaller-moon layer. */
+const planetScene = new Map<BodyId, Vector3>((['mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'] as BodyId[]).map((p) => [p, new Vector3()]));
+
+/** Sidereal rotation periods (hours) of bodies that spin independently of their orbit. */
+const ROTATION_HOURS: Partial<Record<BodyId, number>> = {
+  sun: 609.12, mercury: 1407.6, venus: 5832.5, earth: 23.934, mars: 24.623, jupiter: 9.925,
+  saturn: 10.656, uranus: 17.24, neptune: 16.11, pluto: 153.29,
+};
+const heldMeridian = new Map<BodyId, Vector3>();
+/**
+ * Above about a fifth of a turn per frame a planet's rotation can't be shown: successive frames
+ * catch the texture at unrelated angles and it strobes (Earth at 1 month/s turns half a revolution
+ * per frame). Then hold the prime meridian still — the axis and lighting stay correct.
+ */
+function holdFastSpin(id: BodyId, b: BodyRuntime, dt: number): void {
+  const hours = ROTATION_HOURS[id];
+  if (!hours) return;
+  const turnsPerFrame = (Math.abs(time.rate) * Math.max(dt, 1 / 60)) / (hours * 3600);
+  let held = heldMeridian.get(id);
+  if (!held) heldMeridian.set(id, (held = new Vector3()));
+  if (turnsPerFrame < 0.2 || held.lengthSq() === 0) {
+    held.copy(b.orientation.meridian);
+    return;
+  }
+  const n = b.orientation.north;
+  held.addScaledVector(n, -held.dot(n)).normalize(); // keep it on the (slowly moving) equator
+  b.orientation.meridian.copy(held);
+}
 
 function frame(): void {
   timer.update();
@@ -543,6 +670,7 @@ function frame(): void {
   for (const [id, b] of runtime) {
     ephemeris.state(id, t, b.state);
     ephemeris.orientation(id, t, b.orientation);
+    holdFastSpin(id, b, dt);
   }
   frameJdTdb = jdTdb(t);
   frameTeme = temeToEcliptic(t);
@@ -563,9 +691,21 @@ function frame(): void {
   asteroids.setOrigin(origin, viewScale);
   comets.update(frameJdTdb, origin, origin, viewScale);
   satellites.update(t, tmpR.subVectors(rt('earth').state.pos, origin));
+  minorMoons.update(
+    frameJdTdb - 2451545.0,
+    (p) => minorMoonCenter(p, planetScene.get(p)!).sub(origin),
+    camera,
+    h,
+    selected && parseSmall(selected).kind === 'mn' ? parseSmall(selected).index : null,
+  );
   if (selected) {
     const s = smallState(selected);
     selectionView.update(tmpR.subVectors(s.pos, origin), s.ok ? selectionPath(selected, s) : null);
+  }
+  if (missionIndex !== null) {
+    smallState(`msn:${missionIndex}`); // updates `craft`
+    const launched = !!missionTraj && frameJdTdb - J2000_JD >= missionTraj.t0;
+    missionView.update(frameJdTdb - J2000_JD, launched ? craft : null, tmpR.subVectors(rt(craft.center).state.pos, origin), origin);
   }
   sunLight.position.subVectors(rt('sun').state.pos, origin);
 
@@ -577,8 +717,16 @@ function frame(): void {
   rig.afterRender();
 
   // 5. HUD: the selection if there is one, otherwise the focused target.
-  const shown: TargetKey = selected ?? rig.focus;
+  if (pendingMissionFocus !== null && !time.seeking) {
+    const k = pendingMissionFocus;
+    pendingMissionFocus = null;
+    if (k === missionIndex) focusOn(`msn:${k}`);
+  }
+  // While a mission is open, the body it was picked from keeps the main panel.
+  const focusIsMission = isSmall(rig.focus) && parseSmall(rig.focus).kind === 'msn';
+  const shown: TargetKey = selected ?? (focusIsMission ? (missionContext ?? 'sun') : rig.focus);
   hud.update(dt, isSmall(shown) ? smallPanelData(shown) : bodyPanelData(shown));
+  hud.updateMission(missionIndex !== null ? missionPanelData(missionIndex) : null);
   asteroidPanel.update();
   satellitePanel.update(t);
 
@@ -604,16 +752,15 @@ function bodyPanelData(id: BodyId): PanelData {
     rows.push(['Inclination', `${radToDeg(el.i).toFixed(2)}°`]);
     rows.push(['Period', formatPeriod(el.period)]);
   }
-  rows.push(['Camera distance', formatDistance(b.view.root.position.length())]);
-  return { title: def.name, color: def.color, rows, canFocus: false, canClear: false };
+  return { title: def.name, link: bodyLink(id, def.name), color: def.color, rows, canFocus: false, canClear: false, missions: missionItems(id) };
 }
 
 function smallPanelData(key: SmallKey): PanelData {
   const { kind, index } = parseSmall(key);
   const s = smallState(key);
   const common = { canFocus: rig.focus !== key, canClear: true };
-  const camDist: [string, string] = ['Camera distance', formatDistance(selectionView.root.position.length())];
 
+  if (kind === 'mn') return minorMoonPanelData(index, s, common);
 
   if (kind === 'sat') {
     const rec = satellites.record(index)!;
@@ -638,12 +785,11 @@ function smallPanelData(key: SmallKey): PanelData {
     rows.push(['Inclination', `${Number(rec.INCLINATION).toFixed(2)}°`]);
     rows.push(['Period', `${(1440 / Number(rec.MEAN_MOTION)).toFixed(1)} min`]);
     rows.push(['Element epoch', `${rec.EPOCH.slice(0, 16).replace('T', ' ')} UTC`]);
-    rows.push(camDist);
     let note: string | undefined;
     if (!s.ok) note = 'Not in orbit at this time (before launch, after decay, or SGP4 cannot propagate this far).';
     else if (Math.abs(ageDays) > 14)
       note = `Elements are ${Math.round(Math.abs(ageDays)).toLocaleString('en-US')} days from this time; SGP4 error grows by roughly 1–3 km per day (more for low orbits).`;
-    return { title: rec.OBJECT_NAME, subtitle: cat.name, color: cat.color, rows, note, ...common };
+    return { title: rec.OBJECT_NAME, link: satelliteLink(rec.NORAD_CAT_ID), subtitle: cat.name, color: cat.color, rows, note, ...common };
   }
 
   const conic = conicOf(key)!;
@@ -653,9 +799,11 @@ function smallPanelData(key: SmallKey): PanelData {
     ['Heliocentric speed', `${s.vel.length().toFixed(2)} km/s`],
   ];
   let title: string, subtitle: string, color: string;
+  let link: InfoLink | undefined;
   if (kind === 'ast') {
     const cls = asteroids.classIndex(index);
     title = selectedInfo?.name ?? 'Loading…';
+    if (selectedInfo) link = sbdbLink(asteroidLinkId(selectedInfo.name));
     subtitle = CLASS_NAMES[CLASS_CODES[cls] ?? 'AST'];
     color = groupOfClass(cls).color;
     if (selectedInfo?.H != null) rows.push(['Absolute magnitude H', selectedInfo.H.toFixed(2)]);
@@ -664,6 +812,7 @@ function smallPanelData(key: SmallKey): PanelData {
   } else {
     const c = comets.comets[index];
     title = c.name;
+    link = sbdbLink(cometDesignation(c.name));
     subtitle = COMET_CLASS_NAMES[c.cls] ?? 'Comet';
     color = COMET_COLOR;
     if (c.M1 != null) rows.push(['Total magnitude M1', c.M1.toFixed(1)]);
@@ -678,7 +827,6 @@ function smallPanelData(key: SmallKey): PanelData {
     rows.push(['Aphelion distance', `${(a * (1 + conic.e)).toFixed(3)} AU`]);
     rows.push(['Period', formatPeriod(((2 * Math.PI) / (GAUSS_K / (a * Math.sqrt(a)))) * DAY_S)]);
   } else rows.push(['Orbit', conic.e > 1 ? 'Hyperbolic (unbound)' : 'Parabolic']);
-  rows.push(camDist);
 
   const refJd = kind === 'ast' ? asteroids.epochJd : conic.tp;
   const years = (Math.abs(frameJdTdb - refJd) * DAY_S) / JULIAN_YEAR_S;
@@ -686,7 +834,195 @@ function smallPanelData(key: SmallKey): PanelData {
     years > 50
       ? `Two-body orbit, ${Math.round(years).toLocaleString('en-US')} years from its reference epoch: the position is approximate.`
       : undefined;
-  return { title, subtitle, color, rows, note, ...common };
+  // Missions to this asteroid or comet, matched by number or designation.
+  const sbKey = kind === 'ast' ? (selectedInfo ? `sb:${asteroidLinkId(selectedInfo.name)}` : null) : `sb:${cometDesignation(comets.comets[index].name)}`;
+  return { title, link, subtitle, color, rows, note, ...common, missions: sbKey ? missionItems(sbKey) : undefined };
+}
+
+function minorMoonPanelData(index: number, s: SmallState, common: { canFocus: boolean; canClear: boolean }): PanelData {
+  const m = minorMoons.moons[index];
+  const planet = BODY_BY_ID[m.planet];
+  const rows: [string, string][] = [
+    [`From ${planet.name}`, formatDistance(s.rel.length())],
+    ['From Earth', formatDistance(s.pos.distanceTo(rt('earth').state.pos))],
+  ];
+  if (m.radiusKm) rows.push(['Radius', `${m.radiusKm.toLocaleString('en-US')} km`]);
+  rows.push(['NAIF ID', String(m.naif)]);
+  rows.push([`Orbit (around ${planet.name})`, '']);
+  rows.push(['Semi-major axis', formatDistance(m.orbit.a)]);
+  rows.push(['Eccentricity', m.orbit.e.toFixed(4)]);
+  rows.push(['Inclination', `${m.orbit.i.toFixed(2)}°${m.orbit.i > 90 ? ' (retrograde)' : ''}`]);
+  rows.push(['Period', formatPeriod(minorMoons.periodDays(index) * DAY_S)]);
+  // Irregular moons (orbits referred to the ecliptic) are strongly perturbed by the Sun.
+  const irregular = m.basis.Z.z === 1;
+  const years = Math.abs(frameJdTdb - (irregular ? 2460676.5 : 2451545.0)) / 365.25;
+  const note =
+    irregular && years > 15
+      ? `Mean orbit fitted at 2025; the Sun perturbs this moon strongly, so ${Math.round(years)} years away its position along the orbit is only approximate.`
+      : undefined;
+  return { title: m.name, link: minorMoonLink(m.name), subtitle: `Moon of ${planet.name}`, color: MINOR_MOON_COLOR, rows, note, ...common };
+}
+
+// --- Missions ------------------------------------------------------------------------------
+
+/** Open a mission: its panel, its trajectory (once loaded) and, with `fly`, the camera on the craft. */
+async function openMission(i: number, fly: boolean, distance?: number): Promise<void> {
+  const m = missions.missions[i];
+  if (!m) return;
+  // Keep the body panel the mission was picked from; from search, its first planet or moon target.
+  const shownNow: TargetKey = selected ?? rig.focus;
+  const fromBody = !isSmall(shownNow) || parseSmall(shownNow).kind !== 'msn' ? shownNow : missionContext;
+  const firstBody = m.targets.map((t) => t.body).find((b): b is BodyId => b in BODY_BY_ID);
+  const pickedFromBody = !!(fly && fromBody && missionTargets(m).includes(targetKeyOf(fromBody)));
+  missionContext = pickedFromBody ? fromBody : (firstBody ?? fromBody ?? 'sun');
+  missionIndex = i;
+  missionTraj = null;
+  missionView.show(m.name, null);
+  const traj = await missions.trajectory(i);
+  if (missionIndex !== i) return;
+  missionTraj = traj;
+  missionView.show(m.name, traj);
+  smallCache.delete(`msn:${i}`); // computed this frame without the trajectory
+  if (!pickedFromBody) {
+    // Opened from search or a link: show the body the craft is at, else the target nearest in time.
+    const now = time.timeMs / 86_400_000 + 2440587.5 - J2000_JD;
+    const at = traj && now >= traj.t0 && now <= traj.t1 ? traj.stateAt(now, craft).center : 'sun';
+    const dated = m.targets
+      .filter((t) => t.body in BODY_BY_ID && t.date)
+      .map((t) => ({ body: t.body as BodyId, d: Math.abs((parseSimTime(t.date!) ?? 0) - time.timeMs) }))
+      .sort((a, b) => a.d - b.d);
+    missionContext = at !== 'sun' ? at : (dated[0]?.body ?? missionContext);
+  }
+  if (fly && traj) {
+    // Not flying yet (or long finished)? Bring time to the mission first.
+    const t = time.timeMs;
+    const msOf = (days: number) => (days + J2000_JD - 2440587.5) * 86_400_000;
+    if (t < msOf(traj.t0) || t > msOf(traj.t1)) time.seek(msOf(arrivalDays(m, traj) ?? traj.t0 + 1));
+    else focusOn(`msn:${i}`, distance ?? defaultViewDistance(`msn:${i}`));
+    pendingMissionFocus = t < msOf(traj.t0) || t > msOf(traj.t1) ? i : null;
+  }
+}
+/** Set while time glides to a mission; the camera follows once it arrives. */
+let pendingMissionFocus: number | null = null;
+
+function closeMission(): void {
+  const wasFocused = isSmall(rig.focus) && parseSmall(rig.focus).kind === 'msn';
+  missionIndex = null;
+  missionTraj = null;
+  pendingMissionFocus = null;
+  missionView.hide();
+  if (wasFocused) focusOn(missionContext && !isSmall(missionContext) ? missionContext : 'sun');
+}
+
+/** Target keys a mission lists ("mars", "sb:433"). */
+function missionTargets(m: { targets: { body: string }[] }): string[] {
+  return m.targets.map((t) => t.body);
+}
+
+/** The mission-catalog key of a focus target: a body id, or "sb:<id>" for an asteroid or comet. */
+function targetKeyOf(key: TargetKey): string {
+  if (!isSmall(key)) return key;
+  const { kind, index } = parseSmall(key);
+  if (kind === 'com') return `sb:${cometDesignation(comets.comets[index].name)}`;
+  if (kind === 'ast' && selectedInfo) return `sb:${asteroidLinkId(selectedInfo.name)}`;
+  return key;
+}
+
+/** Days past J2000 of the mission's arrival at its context body (or first dated target), within the trajectory. */
+function arrivalDays(m: (typeof missions.missions)[number], traj: Trajectory | null): number | null {
+  const ctx = missionContext ? targetKeyOf(missionContext) : null;
+  const target = (ctx && roleAt(m, ctx)?.date ? roleAt(m, ctx) : null) ?? m.targets.find((t) => t.date);
+  if (!target?.date) return null;
+  const ms = parseSimTime(target.date);
+  if (ms === null) return null;
+  const days = ms / 86_400_000 + 2440587.5 - J2000_JD;
+  return traj ? Math.min(traj.t1, Math.max(traj.t0, days)) : days;
+}
+
+function onMissionAction(action: string): void {
+  if (missionIndex === null) return;
+  const m = missions.missions[missionIndex];
+  const msOf = (days: number) => (days + J2000_JD - 2440587.5) * 86_400_000;
+  if (action === 'close') closeMission();
+  else if (action === 'focus') focusOn(`msn:${missionIndex}`);
+  else if (action === 'launch' && m.launch) {
+    const ms = parseSimTime(m.launch);
+    if (ms !== null) time.seek(Math.max(ms, missionTraj ? msOf(missionTraj.t0) : ms) + 3_600_000);
+  } else if (action === 'arrival') {
+    const d = arrivalDays(m, missionTraj);
+    if (d !== null) time.seek(msOf(d));
+  }
+}
+
+const ROLE_LABEL = (role: string) => {
+  const r = role === 'solar observatory' ? 'observatory' : role;
+  return r.charAt(0).toUpperCase() + r.slice(1);
+};
+
+/** The mission list for a body's panel. */
+function missionItems(key: string): MissionItem[] | undefined {
+  const list = missions.forTarget(key);
+  if (!list.length) return undefined;
+  return list.map((i) => {
+    const m = missions.missions[i];
+    const role = roleAt(m, key);
+    const year = (role?.date ?? m.launch ?? '').slice(0, 4);
+    return {
+      index: i,
+      name: m.name,
+      detail: [role ? ROLE_LABEL(role.role) : '', year].filter(Boolean).join(' · '),
+      status: m.status,
+      hasPath: !!m.trajectory,
+      selected: i === missionIndex,
+    };
+  });
+}
+
+function missionPanelData(i: number): MissionPanelData {
+  const m = missions.missions[i];
+  const links = missionLinks(m);
+  const rows: [string, string][] = [];
+  if (m.launch) rows.push(['Launched', m.launch]);
+  if (m.end) rows.push([m.status === 'lost' ? 'Contact lost' : m.status === 'failed' ? 'Failed' : 'Ended', m.end]);
+  rows.push(['Status', STATUS_LABEL[m.status]]);
+  rows.push(['Targets', '']);
+  for (const t of m.targets) {
+    const name = t.name ?? BODY_BY_ID[t.body as BodyId]?.name ?? t.body.replace(/^sb:/, '');
+    rows.push([name, [ROLE_LABEL(t.role), t.date ?? ''].filter(Boolean).join(' · ')]);
+  }
+  let note: string | undefined;
+  const tDays = frameJdTdb - J2000_JD;
+  if (!m.trajectory) note = 'No trajectory: JPL Horizons has no ephemeris for this spacecraft.';
+  else if (!missionTraj) note = 'Loading trajectory…';
+  else if (tDays < missionTraj.t0) note = `Not launched yet at this date (trajectory starts ${formatSimTime(msOfDays(missionTraj.t0), 'day')}).`;
+  else {
+    const center = BODY_BY_ID[CENTER_BODY[craft.centerId] ?? 'sun'];
+    rows.push(['Now', '']);
+    if (craft.centerId !== 10) rows.push([`From ${center.name}`, formatDistance(craft.rel.length())]);
+    const pos = tmpV.copy(rt(craft.center).state.pos).add(craft.rel);
+    rows.push(['From Sun', formatDistance(pos.length())]);
+    rows.push(['From Earth', formatDistance(pos.distanceTo(rt('earth').state.pos))]);
+    rows.push([craft.centerId === 10 ? 'Heliocentric speed' : `Speed rel. to ${center.name}`, `${craft.vel.length().toFixed(2)} km/s`]);
+    if (tDays > missionTraj.t1) note = `Trajectory data ends ${formatSimTime(msOfDays(missionTraj.t1), 'day')}; shown at its last position.`;
+  }
+  const actions: [string, string][] = [];
+  if (m.trajectory) actions.push(['focus', 'Focus']);
+  if (m.launch) actions.push(['launch', 'Launch']);
+  if (m.targets.some((t) => t.date)) actions.push(['arrival', 'Arrival']);
+  actions.push(['close', '✕']);
+  return {
+    title: m.name,
+    subtitle: m.agency,
+    link: { url: links.wiki, site: 'Wikipedia' },
+    rows,
+    links: links.nssdca ? [{ label: 'NASA spacecraft catalog (NSSDCA)', url: links.nssdca }] : [],
+    note,
+    actions,
+  };
+}
+
+function msOfDays(days: number): number {
+  return (days + J2000_JD - 2440587.5) * 86_400_000;
 }
 
 /** Hide labels/orbits that would overlap on screen, keeping higher-priority bodies. */

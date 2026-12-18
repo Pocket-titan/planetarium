@@ -7,6 +7,8 @@
  *   ?focus=ast:2024%20YR4                (unnumbered asteroid: by provisional designation)
  *   ?focus=comet:1P/Halley&t=1986-02-09
  *   ?focus=earth&d=42000                 (camera distance in km)
+ *   ?focus=moon:802                      (a smaller moon, by NAIF id: Nereid)
+ *   ?focus=mission:parker                (a mission, by catalog id)
  *
  * Small objects are referenced by stable identifiers (NORAD ID, number, designation, name), never
  * by catalog index, so links keep working after the data is refreshed.
@@ -17,7 +19,9 @@ export type FocusRef =
   | { kind: 'body'; id: string }
   | { kind: 'sat'; norad: number }
   | { kind: 'comet'; name: string }
-  | { kind: 'ast'; id: string }; // number ("433") or provisional designation ("2024 YR4")
+  | { kind: 'ast'; id: string } // number ("433") or provisional designation ("2024 YR4")
+  | { kind: 'minor'; naif: number } // one of the smaller moons
+  | { kind: 'mission'; id: string }; // a mission by catalog id (tools/missions.py)
 
 export interface LinkState {
   timeMs?: number;
@@ -52,6 +56,10 @@ export function formatFocus(f: FocusRef): string {
       return `comet:${f.name}`;
     case 'ast':
       return `ast:${f.id}`;
+    case 'minor':
+      return `moon:${f.naif}`;
+    case 'mission':
+      return `mission:${f.id}`;
   }
 }
 
@@ -66,6 +74,8 @@ export function parseFocus(text: string): FocusRef | null {
   if (kind === 'sat') return /^\d+$/.test(rest) ? { kind: 'sat', norad: Number(rest) } : null;
   if (kind === 'comet') return { kind: 'comet', name: rest };
   if (kind === 'ast') return { kind: 'ast', id: rest };
+  if (kind === 'mission') return /^[\w-]+$/.test(rest) ? { kind: 'mission', id: rest } : null;
+  if (kind === 'moon') return /^\d+$/.test(rest) ? { kind: 'minor', naif: Number(rest) } : null;
   return null;
 }
 

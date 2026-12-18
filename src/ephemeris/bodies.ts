@@ -37,6 +37,10 @@ export interface BodyDef {
   muKm3s2: number;
   /** Equirectangular surface texture URL (lon −180…180 left to right). */
   texture?: string;
+  /** Load the texture only once the body is a few pixels across (moons). */
+  lazyTexture?: boolean;
+  /** Shape model: a lat/lon grid of radii (public/shapes), loaded with the texture. */
+  shape?: string;
   /** Equatorial ring system, if any. */
   rings?: { innerKm: number; outerKm: number };
 }
@@ -52,6 +56,19 @@ const PLANET_GM: Partial<Record<BodyId, number>> = {
 };
 
 const tex = (name: string) => `${import.meta.env.BASE_URL}textures/${name}.jpg`;
+
+/**
+ * Moons with a global map (Caltech/JPL/USGS Voyager and Viking mosaics, public/textures/moons).
+ * Titan has only a fictional map, and Charon only pre-New Horizons guesses, so they keep a colour.
+ */
+const MOON_TEXTURES = new Set<string>([
+  'phobos', 'deimos', 'io', 'europa', 'ganymede', 'callisto', 'mimas', 'enceladus', 'tethys', 'dione', 'rhea',
+  'iapetus', 'miranda', 'ariel', 'umbriel', 'titania', 'oberon', 'triton',
+]);
+
+/** Irregular moons with a shape model (Ernst et al. 2023, resampled to a 5° radius grid). */
+const SHAPES = new Set<string>(['phobos', 'deimos']);
+
 
 export const BODIES: BodyDef[] = [
   { id: 'sun', name: 'Sun', radiusKm: 695_700, color: '#ffd27a', parent: null, muKm3s2: GM.sun },
@@ -115,6 +132,8 @@ function moons(rows: [MoonId, string, PlanetId, number, number, string][]): Body
     color,
     parent,
     muKm3s2: (PLANET_GM[parent] ?? 0) + gm,
+    ...(MOON_TEXTURES.has(id) ? { texture: tex(`moons/${id}`), lazyTexture: true } : {}),
+    ...(SHAPES.has(id) ? { shape: `${import.meta.env.BASE_URL}shapes/${id}.json` } : {}),
   }));
 }
 

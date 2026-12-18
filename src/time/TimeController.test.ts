@@ -99,6 +99,10 @@ describe('date formatting/parsing', () => {
     expect(parseSimTime('1969-07-20')).toBe(utcMs(1969, 7, 20));
     expect(parseSimTime('1969-07-20T20:17')).toBe(utcMs(1969, 7, 20, 20, 17));
     expect(parseSimTime('-1200-1-1')).toBe(utcMs(-1200, 1, 1));
+    expect(parseSimTime('2026')).toBe(utcMs(2026, 1, 1));
+    expect(parseSimTime('2026-02')).toBe(utcMs(2026, 2, 1));
+    expect(parseSimTime('-0500')).toBe(utcMs(-500, 1, 1));
+    expect(parseSimTime('2026-13')).toBeNull();
     expect(parseSimTime('yesterday')).toBeNull();
     expect(parseSimTime('2020-13-01')).toBeNull();
   });

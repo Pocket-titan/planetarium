@@ -29,7 +29,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120 # a cold static-data build (Horizons moons + missions) takes ~1 h
     steps:
       - uses: actions/checkout@v5
 
@@ -51,13 +51,16 @@ jobs:
           path: |
             public/data/ephemeris
             public/data/moons
-          key: static-data-${{ hashFiles('tools/build_ephemeris.py', 'tools/build_moons.py') }}
+            public/data/missions
+          # Past trajectories never change: rebuilt only when a builder or the mission list changes.
+          key: static-data-${{ hashFiles('tools/build_ephemeris.py', 'tools/build_moons.py', 'tools/build_minor_moons.py', 'tools/build_missions.py', 'tools/missions.py') }}
 
-      - name: Build static data (DE440 download ~120 MB, Horizons)
+      - name: Build static data (DE440 download ~120 MB; Horizons moons and missions, ~1 h)
         if: steps.static-data.outputs.cache-hit != 'true'
         run: |
           npm run data:ephemeris
           npm run data:moons
+          npm run data:missions
 
       - name: Build catalogs (JPL SBDB, CelesTrak)
         run: |

@@ -126,6 +126,10 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
       node rates calibrated against Horizons over 25 years (the table's periods are rounded and its angle conventions
       differ per planet). In 2026: Titan, Iapetus, Triton, Charon within 2% of their orbit radius; Phobos within 10%
       (its orbit is decaying). Pluto is shifted from the Pluto–Charon barycentre to its centre
+- [x] All other known moons (~440, `tools/build_minor_moons.py`): JPL mean elements; inner moons placed and timed
+      from Horizons, irregular moons from Horizons' osculating orbit at 2025 (they drift tens of degrees over
+      decades — a per-decade fit would fix that). Drawn as points that appear once clear of their planet; the 25
+      with a known size get labels
 - [x] Tidally locked moon orientation; moons decluttered (label + orbit hidden) when they overlap their planet on screen
 - [x] Spacecraft (`tools/build_spacecraft.py`): Voyager 1/2, Pioneer 10/11, New Horizons, Cassini, Juno, Parker Solar
       Probe, JWST, Rosetta from Horizons. **Parked** (removed from the app on request): output goes to `data/spacecraft`
@@ -157,6 +161,19 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
 - [x] UI clean-up: IBM Plex Sans (self-hosted), no small caps; no Share / Views / reverse buttons — « » walk a signed
       rate ladder (slowing past real time reverses), play/pause keeps the rate; timeline scrubber over 1550–2650,
       which is now the whole supported range; comet tails follow the orbit just travelled
+- [x] Smooth seeks: the clock glides to timeline / Go / Now targets (critically damped spring)
+- [x] Favicon and app icons from the project logo
+- [x] Info-panel title links: Wikipedia (Sun, planets, moons), JPL SBDB (asteroids, comets), N2YO (satellites)
+- [x] Date box accepts "2026" and "2026-02"; camera distance removed from panels; planets hold their spin when it
+      would strobe at high speed (≥ 0.2 turn per frame)
+- [x] Missions (item 5): curated list of 159 missions (`tools/missions.py`, dates checked against Wikidata and
+      Horizons), 82 trajectories from Horizons stored around whichever body dominates (Sun / Earth / Moon / target
+      planet), hourly through flybys; lists in body panels, mission panel with links (Wikipedia, NSSDCA), search,
+      share links (`?focus=mission:parker`)
+- [x] Moon textures (Caltech/JPL/USGS Voyager/Viking maps, loaded lazily) and shape models for Phobos and Deimos
+      (Ernst et al. 2023, resampled to a radius grid)
+- [x] Labels no longer paint over panels; mobile layout (clock top-left, search top-right, collapsible layers
+      panel, controls bottom); credits moved into the layers panel; smaller clock panel
 - [ ] Choose a licence for the code (LICENSE file)
 - [ ] Mobile pass: touch gestures, small-screen layout (panels collapse), check frame rate on a phone
 - [ ] Loading indicator; friendly message when WebGL is unavailable
@@ -170,7 +187,9 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
 - [ ] "What if" scenarios: change masses, add a rogue star, remove Jupiter
 
 ### Later / ideas
-- Atmospheres, ring shading/shadows, eclipses, textures for major moons
+- Atmospheres, ring shading/shadows, eclipses; shape models for mission asteroids (Bennu, Ryugu, Eros, Itokawa)
+- Irregular moons drift tens of degrees over decades from their 2025 fit: a per-decade fit from Horizons
+- Mobile: show the info / mission panels (currently hidden on small screens)
 - Real star catalog (HYG / Gaia bright stars) instead of random stars
 - Bookmarks, guided tours (built on share links)
 - Move rendering to WebGPU

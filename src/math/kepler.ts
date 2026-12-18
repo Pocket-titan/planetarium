@@ -294,3 +294,58 @@ export function conicPath(el: ConicElements, jd: number, scale: number, rel: Vec
   }
   return n;
 }
+
+/** Stumpff functions C(z), S(z) for the universal-variable formulation. */
+function stumpff(z: number): [number, number] {
+  if (z > 1e-6) {
+    const s = Math.sqrt(z);
+    return [(1 - Math.cos(s)) / z, (s - Math.sin(s)) / (s * s * s)];
+  }
+  if (z < -1e-6) {
+    const s = Math.sqrt(-z);
+    return [(Math.cosh(s) - 1) / -z, (Math.sinh(s) - s) / (s * s * s)];
+  }
+  return [1 / 2 - z / 24, 1 / 6 - z / 120];
+}
+
+/**
+ * Two-body propagation of a state (km, km/s) by `dt` seconds about a body of gravitational
+ * parameter `mu` — any conic, forward or backward (universal variables, Lagrange f and g).
+ * `outR`/`outV` may alias `r0`/`v0`.
+ */
+export function propagateState(r0: Vector3, v0: Vector3, mu: number, dt: number, outR: Vector3, outV?: Vector3): Vector3 {
+  const rx = r0.x, ry = r0.y, rz = r0.z, vx = v0.x, vy = v0.y, vz = v0.z;
+  if (dt === 0) {
+    outR.set(rx, ry, rz);
+    outV?.set(vx, vy, vz);
+    return outR;
+  }
+  const r0n = Math.hypot(rx, ry, rz);
+  const vr0 = (rx * vx + ry * vy + rz * vz) / r0n;
+  const alpha = 2 / r0n - (vx * vx + vy * vy + vz * vz) / mu; // 1/a
+  const sqmu = Math.sqrt(mu);
+  // Newton on the universal Kepler equation for χ.
+  let chi = alpha > 1e-12 ? sqmu * Math.abs(alpha) * dt : (sqmu * dt) / r0n;
+  for (let k = 0; k < 50; k++) {
+    const z = alpha * chi * chi;
+    const [C, S] = stumpff(z);
+    const chi2 = chi * chi, chi3 = chi2 * chi;
+    const F = (r0n * vr0 / sqmu) * chi2 * C + (1 - alpha * r0n) * chi3 * S + r0n * chi - sqmu * dt;
+    const dF = (r0n * vr0 / sqmu) * chi * (1 - z * S) + (1 - alpha * r0n) * chi2 * C + r0n;
+    const step = F / dF;
+    chi -= step;
+    if (Math.abs(step) < 1e-9 * (1 + Math.abs(chi))) break;
+  }
+  const z = alpha * chi * chi;
+  const [C, S] = stumpff(z);
+  const f = 1 - (chi * chi / r0n) * C;
+  const g = dt - (chi * chi * chi / sqmu) * S;
+  const x = f * rx + g * vx, y = f * ry + g * vy, zz = f * rz + g * vz;
+  const rn = Math.hypot(x, y, zz);
+  if (outV) {
+    const fd = (sqmu / (rn * r0n)) * (alpha * chi * chi * chi * S - chi);
+    const gd = 1 - (chi * chi / rn) * C;
+    outV.set(fd * rx + gd * vx, fd * ry + gd * vy, fd * rz + gd * vz);
+  }
+  return outR.set(x, y, zz);
+}

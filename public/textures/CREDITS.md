@@ -9,3 +9,15 @@
   mission data. Licensed **CC BY 4.0**: attribution required ("Textures: Solar System Scope, CC BY 4.0").
   Downloaded via Wikimedia Commons (File:Solarsystemscope texture 2k *.jpg); moon, mercury and mars re-encoded
   at lower JPEG quality to keep them under ~550 kB.
+
+- `moons/*.jpg` — Caltech/JPL/USGS global mosaics from Voyager (Jupiter's, Saturn's, Uranus' moons, Triton) and
+  Viking (Phobos, Deimos), 1440×720, via JPL's Solar System Simulator texture library
+  (https://maps.jpl.nasa.gov/). NASA/JPL/USGS imagery. Voyager 2 saw only the southern hemispheres of the
+  Uranian moons and of Triton: the unimaged parts (shown black in the source maps) were filled with each moon's
+  mean tone, with a soft edge. Titan and Charon have no real global map there and keep a plain colour.
+
+# Shape models (`public/shapes/`)
+
+- `phobos.json`, `deimos.json` — global shape models by Ernst et al. (2023), "Stereophotoclinometry on Phobos
+  and Deimos", Earth, Planets and Space 75:103, distributed by the JHU/APL Small Body Mapping Tool
+  (https://sbmt.jhuapl.edu/shared-files/; Phobos v004 296 m, Deimos v002 167 m), resampled to a 5° grid of radii.
