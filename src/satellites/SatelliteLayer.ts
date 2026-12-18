@@ -103,6 +103,7 @@ export class SatelliteLayer {
   };
   private readonly satrecCache = new Map<number, SatRec | null>();
   private readonly tmp = new Vector3();
+  private readonly tmp2 = new Vector3();
 
   constructor(
     private readonly url: string,
@@ -270,7 +271,8 @@ export class SatelliteLayer {
   }
 
   /** Screen-space pick among drawn satellites: nearest within `radiusPx`. */
-  pick(camera: PerspectiveCamera, x: number, y: number, w: number, h: number, radiusPx = 7): { index: number; distPx: number } | null {
+  /** Screen-space pick: nearest within `radiusPx` among objects `isVisible` accepts (scene position, camera at the origin). */
+  pick(camera: PerspectiveCamera, x: number, y: number, w: number, h: number, radiusPx = 7, isVisible?: (p: Vector3) => boolean): { index: number; distPx: number } | null {
     if (!this.points || !this.posAttr || !this.group.visible || !this.catalog) return null;
     const P = this.posAttr.array as Float32Array;
     const V = (this.velAttr!.array as Float32Array);
@@ -282,10 +284,11 @@ export class SatelliteLayer {
       this.tmp.set(base.x + P[3 * i] + V[3 * i] * ex, base.y + P[3 * i + 1] + V[3 * i + 1] * ex, base.z + P[3 * i + 2] + V[3 * i + 2] * ex);
       const dist = this.tmp.distanceTo(camera.position);
       if (4e5 / dist < 0.1) continue; // faded out in the shader
+      this.tmp2.copy(this.tmp);
       this.tmp.project(camera);
       if (this.tmp.z > 1) continue;
       const d = Math.hypot(((this.tmp.x + 1) / 2) * w - x, ((1 - this.tmp.y) / 2) * h - y);
-      if (d <= radiusPx && (!best || d < best.distPx)) best = { index: i, distPx: d };
+      if (d <= radiusPx && (!best || d < best.distPx) && (!isVisible || isVisible(this.tmp2))) best = { index: i, distPx: d };
     }
     return best;
   }

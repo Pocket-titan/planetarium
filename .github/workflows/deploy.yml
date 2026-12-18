@@ -52,8 +52,9 @@ jobs:
             public/data/ephemeris
             public/data/moons
             public/data/missions
+            public/data/summaries.json.gz
           # Past trajectories never change: rebuilt only when a builder or the mission list changes.
-          key: static-data-${{ hashFiles('tools/build_ephemeris.py', 'tools/build_moons.py', 'tools/build_minor_moons.py', 'tools/build_missions.py', 'tools/missions.py') }}
+          key: static-data-${{ hashFiles('tools/build_ephemeris.py', 'tools/build_moons.py', 'tools/build_minor_moons.py', 'tools/build_missions.py', 'tools/missions.py', 'tools/build_summaries.py') }}
 
       - name: Build static data (DE440 download ~120 MB; Horizons moons and missions, ~1 h)
         if: steps.static-data.outputs.cache-hit != 'true'
@@ -61,6 +62,7 @@ jobs:
           npm run data:ephemeris
           npm run data:moons
           npm run data:missions
+          npm run data:summaries
 
       - name: Build catalogs (JPL SBDB, CelesTrak)
         run: |

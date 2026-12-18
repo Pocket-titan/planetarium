@@ -11,6 +11,7 @@ npm run data             # all catalogs below
 npm run data:ephemeris   # JPL DE440 (kernel ~120 MB, auto-downloaded) → re-fitted chunks (22.8 MB)
 npm run data:moons       # JPL mean elements + Horizons calibration → public/data/moons (~15 min)
 npm run data:missions    # tools/missions.py + Horizons trajectories → public/data/missions (~45 min)
+npm run data:summaries   # opening sentences from Wikipedia → public/data/summaries.json.gz
 npm run data:asteroids   # JPL SBDB, ~110 MB cached in data/raw → public/data/asteroids (25.6 MB orbits + 11 MB names)
 npm run data:comets      # JPL SBDB → public/data/comets (0.2 MB gzipped)
 npm run data:satellites  # CelesTrak GP + SATCAT, cached 2 h → public/data/satellites (1.2 MB gzipped)
@@ -39,7 +40,7 @@ see its trajectory (from JPL Horizons, where it has the craft) and a panel with 
 are also in the search box. Nothing mission-related is drawn otherwise.
 
 **Controls:** drag to rotate · right-drag to pan · scroll to zoom · click a label or list entry to focus ·
-`/` go to anything (planets, moons, comets, asteroids, satellites) · `Space` play/pause · `[` `]` slower/faster (slowing down past real time runs backwards) · `N` now · `0`–`9` focus planets (0 = Sun) · `M` Moon ·
+`/` go to anything (planets, moons, comets, asteroids, satellites) · `Space` play/pause · `[` `]` slower/faster (slowing down past real time runs backwards) · `N` now · `W` `A` `S` `D` move the view while staying with the focused body (Shift: faster) · `0`–`9` focus planets (0 = Sun) · `M` Moon ·
 click an asteroid, comet or satellite to select it · `F` focus selection · `Esc` clear ·
 drag the timeline to move through 1550–2650 · type a date (e.g. `1969-07-20 20:17`) and press Go.
 

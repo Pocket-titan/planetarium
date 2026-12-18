@@ -78,6 +78,7 @@ export class MinorMoonLayer {
   private alpha = new Float32Array(0);
   private points: Points | null = null;
   private labels: (CSS2DObject | null)[] = [];
+  private readonly vis = new Vector3();
   private readonly tmp = new Vector3();
   private readonly tmp2 = new Vector3();
 
@@ -220,7 +221,7 @@ export class MinorMoonLayer {
   }
 
   /** Screen-space pick among visible moons: nearest within `radiusPx`. */
-  pick(camera: PerspectiveCamera, x: number, y: number, w: number, h: number, radiusPx = 8): { index: number; distPx: number } | null {
+  pick(camera: PerspectiveCamera, x: number, y: number, w: number, h: number, radiusPx = 8, isVisible?: (p: Vector3) => boolean): { index: number; distPx: number } | null {
     if (!this.points || !this.group.visible) return null;
     const P = (this.points.geometry.getAttribute('position') as BufferAttribute).array as Float32Array;
     let best: { index: number; distPx: number } | null = null;
@@ -229,7 +230,8 @@ export class MinorMoonLayer {
       this.tmp2.set(P[3 * k], P[3 * k + 1], P[3 * k + 2]).project(camera);
       if (this.tmp2.z > 1) continue;
       const d = Math.hypot(((this.tmp2.x + 1) / 2) * w - x, ((1 - this.tmp2.y) / 2) * h - y);
-      if (d <= radiusPx && (!best || d < best.distPx)) best = { index: k, distPx: d };
+      if (d <= radiusPx && (!best || d < best.distPx) && (!isVisible || isVisible(this.vis.set(P[3 * k], P[3 * k + 1], P[3 * k + 2]))))
+        best = { index: k, distPx: d };
     }
     return best;
   }

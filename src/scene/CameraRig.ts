@@ -34,6 +34,12 @@ export class CameraRig<K extends string> {
   readonly offset = new Vector3();
   /** Camera world position (km): the floating origin. */
   readonly world = new Vector3();
+  /**
+   * Where the camera orbits, relative to the focused target (km): moved with WASD, so the view
+   * travels with the focused body while looking around elsewhere. Zero when centred.
+   */
+  readonly pan = new Vector3();
+  private recentering = false;
   private transition: Transition<K> | null = null;
   private readonly lookMatrix = new Matrix4();
   private readonly tmp = new Vector3();
@@ -86,7 +92,30 @@ export class CameraRig<K extends string> {
       travel: null,
     };
     this.focus = key;
+    this.pan.set(0, 0, 0);
+    this.recentering = false;
     this.controls.enabled = false;
+  }
+
+  /** Move the orbit pivot by `delta` (km, world axes). Ignored during a flight. */
+  panBy(delta: Vector3): void {
+    if (this.transition) return;
+    this.recentering = false;
+    this.pan.add(delta);
+  }
+
+  get panned(): boolean {
+    return this.pan.lengthSq() > 0;
+  }
+
+  /** Glide the pivot back onto the focused target. */
+  recenter(): void {
+    if (this.panned) this.recentering = true;
+  }
+
+  /** Camera-to-pivot distance (the zoom level), for scaling pan speed. */
+  get orbitDistance(): number {
+    return this.offset.length();
   }
 
   /**
@@ -96,7 +125,14 @@ export class CameraRig<K extends string> {
   update(dt: number, positionOf: (k: K) => Vector3): void {
     const t = this.transition;
     if (!t) {
-      const target = positionOf(this.focus);
+      if (this.recentering) {
+        this.pan.multiplyScalar(Math.exp(-dt * 6));
+        if (this.pan.length() < this.offset.length() * 1e-4) {
+          this.pan.set(0, 0, 0);
+          this.recentering = false;
+        }
+      }
+      const target = this.tmp.copy(positionOf(this.focus)).add(this.pan);
       // The camera sits at its offset between frames (afterRender), and OrbitControls' event
       // handlers may have moved it since: take the offset from the camera, not the other way round.
       this.offset.copy(this.camera.position);

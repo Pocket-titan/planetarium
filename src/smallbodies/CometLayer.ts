@@ -87,6 +87,7 @@ export class CometLayer {
   private points: Points | null = null;
   private tails: LineSegments | null = null;
   private limitMag = 25.5;
+  private readonly vis = new Vector3();
   private readonly tmp = new Vector3();
   private readonly tmpVel = new Vector3();
   private readonly tmpTail = new Vector3();
@@ -265,7 +266,7 @@ export class CometLayer {
   }
 
   /** Screen-space pick among visible comets: nearest within `radiusPx`. */
-  pick(camera: PerspectiveCamera, x: number, y: number, w: number, h: number, radiusPx = 8): { index: number; distPx: number } | null {
+  pick(camera: PerspectiveCamera, x: number, y: number, w: number, h: number, radiusPx = 8, isVisible?: (p: Vector3) => boolean): { index: number; distPx: number } | null {
     if (!this.points || !this.group.visible) return null;
     const P = (this.points.geometry.getAttribute('position') as BufferAttribute).array as Float32Array;
     let best: { index: number; distPx: number } | null = null;
@@ -274,7 +275,8 @@ export class CometLayer {
       this.tmp.set(P[3 * k], P[3 * k + 1], P[3 * k + 2]).project(camera);
       if (this.tmp.z > 1) continue;
       const d = Math.hypot(((this.tmp.x + 1) / 2) * w - x, ((1 - this.tmp.y) / 2) * h - y);
-      if (d <= radiusPx && (!best || d < best.distPx)) best = { index: k, distPx: d };
+      if (d <= radiusPx && (!best || d < best.distPx) && (!isVisible || isVisible(this.vis.set(P[3 * k], P[3 * k + 1], P[3 * k + 2]))))
+        best = { index: k, distPx: d };
     }
     return best;
   }

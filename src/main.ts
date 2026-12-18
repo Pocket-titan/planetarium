@@ -29,6 +29,8 @@ import { COMET_CLASS_NAMES, COMET_COLOR, CometLayer } from './smallbodies/CometL
 import { bodyLink, cometDesignation, minorMoonLink, satelliteLink, sbdbLink, type InfoLink } from './ui/links';
 import { MissionCatalog, missionLinks, roleAt, STATUS_LABEL, Trajectory, CENTER_BODY, type CraftState } from './missions/MissionCatalog';
 import { MISSION_COLOR, MissionView } from './missions/MissionView';
+import { fetchJson } from './util/fetchData';
+import { blocksSight } from './scene/occlusion';
 import { MINOR_MOON_COLOR, MinorMoonLayer } from './smallbodies/MinorMoonLayer';
 import { SelectionView, type PathFiller } from './smallbodies/SelectionView';
 import { jdTdb, tdbSecondsPastJ2000 } from './ephemeris/timescales';
@@ -147,6 +149,11 @@ const missionView = new MissionView(() => {
 });
 scene.add(missionView.root);
 let missionIndex: number | null = null;
+/** What the camera was pointed at for the open mission: its craft, or (no trajectory) a body. */
+let missionAnchor: TargetKey | null = null;
+let missionPanelClosed = false;
+/** The panel the user closed with ✕; it comes back when a target is chosen again. */
+let closedPanelFor: TargetKey | null = null;
 let missionTraj: Trajectory | null = null;
 /** The body whose panel stays in view while a mission is open (where it was picked from). */
 let missionContext: TargetKey | null = null;
@@ -230,6 +237,7 @@ function minorMoonCenter(planet: BodyId, out: Vector3): Vector3 {
 }
 
 function select(key: SmallKey): void {
+  if (missionIndex !== null) closeMission(false); // picking another object ends the mission view
   const { kind, index } = parseSmall(key);
   selected = key;
   selectedInfo = null;
@@ -335,8 +343,20 @@ function defaultViewDistance(key: TargetKey): number {
   return def.rings ? def.rings.outerKm * 3.2 : def.radiusKm * 6;
 }
 
-function focusOn(key: TargetKey, distance: number = defaultViewDistance(key)): void {
+/**
+ * Point the camera at `key`. Focusing anything other than the open mission's craft (or, for a
+ * mission without a trajectory, the body it was shown at) closes that mission.
+ */
+function focusOn(key: TargetKey, distance?: number, keepMission = false): void {
+  if (!keepMission && missionIndex !== null && key !== missionAnchor) closeMission(false);
   if (!isSmall(key)) clearSelection(); // clicking a planet replaces a small-object selection
+  closedPanelFor = null; // choosing a target again brings its panel back
+  hud.setFocus(key);
+  if (key === rig.focus && !rig.transitioning) {
+    rig.recenter(); // already there: no new flight, just undo any WASD panning
+    return;
+  }
+  distance ??= defaultViewDistance(key);
   let endDir: Vector3 | null = null;
   if (isSmall(key) && parseSmall(key).kind === 'sat') {
     // Arrive above and behind a satellite, so Earth is in view below it.
@@ -368,7 +388,10 @@ const hud = new Hud(
     onFocusShown: () => {
       if (selected) focusOn(selected);
     },
-    onClearSelection: clearSelection,
+    onClosePanel: () => {
+      if (selected) clearSelection();
+      else closedPanelFor = shownKey();
+    },
     onMission: (i) => openMission(i, true),
     onMissionAction,
   },
@@ -386,6 +409,11 @@ const asteroidsLoaded = asteroids.load();
 const cometsLoaded = comets.load();
 const satellitesLoaded = satellites.load();
 const minorMoonsLoaded = minorMoons.load();
+/** One-to-three-line descriptions from Wikipedia (tools/build_summaries.py), by "body:mars", "moon:802", "mission:parker". */
+let summaries: Record<string, string> = {};
+fetchJson<{ summaries: Record<string, string> }>(`${base}data/summaries.json.gz`)
+  .then((j) => (summaries = j.summaries))
+  .catch((err) => console.warn('[summaries]', err));
 
 // --- Go to: one fuzzy search over everything ----------------------------------------------
 interface SearchEntry {
@@ -549,9 +577,38 @@ new AboutDialog(app);
 
 // --- Input -------------------------------------------------------------------------------
 const FOCUS_KEYS: BodyId[] = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
+// WASD: move the view around while staying in the focused body's frame (see CameraRig.pan).
+const panKeys = new Set<string>();
+const PAN_KEYS = new Set(['w', 'a', 's', 'd']);
+window.addEventListener('keyup', (ev) => panKeys.delete(ev.key.toLowerCase()));
+window.addEventListener('blur', () => panKeys.clear());
+const panForward = new Vector3();
+const panRight = new Vector3();
+const panStep = new Vector3();
+function applyPanKeys(dt: number): void {
+  if (!panKeys.size) return;
+  panForward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  panRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+  panStep.set(0, 0, 0);
+  if (panKeys.has('w')) panStep.add(panForward);
+  if (panKeys.has('s')) panStep.sub(panForward);
+  if (panKeys.has('d')) panStep.add(panRight);
+  if (panKeys.has('a')) panStep.sub(panRight);
+  if (panStep.lengthSq() === 0) return;
+  // About the zoom distance per second (three times faster with Shift), so it feels the same at any scale.
+  const speed = rig.orbitDistance * (panKeys.has('shift') ? 2.4 : 0.8);
+  rig.panBy(panStep.normalize().multiplyScalar(speed * dt));
+}
+
 window.addEventListener('keydown', (ev) => {
   // Ignore shortcuts while typing (but not when a checkbox or slider has focus).
   if (ev.target instanceof HTMLInputElement && (ev.target.type === 'text' || ev.target.type === 'search')) return;
+  const k = ev.key.toLowerCase();
+  if (PAN_KEYS.has(k) && !ev.metaKey && !ev.ctrlKey) {
+    panKeys.add(k);
+    return;
+  }
+  if (k === 'shift') panKeys.add('shift');
   switch (ev.key) {
     case ' ':
       time.togglePause();
@@ -588,7 +645,38 @@ window.addEventListener('keydown', (ev) => {
   }
 });
 
-// Click (without dragging) on the canvas picks the nearest small object; empty space deselects.
+/**
+ * True if nothing solid lies between the camera (the scene origin) and scene point `p`: the line of
+ * sight must miss every planet and moon sphere in front of it. A slightly shrunken sphere keeps
+ * objects just above the limb pickable.
+ */
+function inSight(p: Vector3): boolean {
+  for (const [, b] of runtime) if (blocksSight(p, b.view.root.position, b.view.def.radiusKm * 0.98)) return false;
+  return true;
+}
+
+/** The nearest planet or moon whose visible disc is under the pointer (scene space), if any. */
+function bodyUnderPointer(x: number, y: number, w: number, h: number): BodyId | null {
+  const ndc = new Vector3((x / w) * 2 - 1, -(y / h) * 2 + 1, 0.5);
+  let best: { id: BodyId; dist: number } | null = null;
+  rig.inSceneSpace(() => {
+    const dir = ndc.unproject(camera).normalize(); // camera at the origin
+    for (const [id, b] of runtime) {
+      if (b.view.pixelRadius < 4) continue; // only bodies drawn as discs
+      const c = b.view.root.position;
+      const t = c.dot(dir);
+      if (t <= 0) continue;
+      const d2 = c.lengthSq() - t * t, r = b.view.def.radiusKm;
+      if (d2 < r * r) {
+        const dist = t - Math.sqrt(r * r - d2);
+        if (!best || dist < best.dist) best = { id, dist };
+      }
+    }
+  });
+  return (best as { id: BodyId } | null)?.id ?? null;
+}
+
+// Click (without dragging) on the canvas picks the nearest small object in sight; a body's disc focuses it.
 const downAt = new Vector2();
 renderer.domElement.addEventListener('pointerdown', (ev) => downAt.set(ev.clientX, ev.clientY));
 renderer.domElement.addEventListener('pointerup', (ev) => {
@@ -598,20 +686,26 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   const w = rect.width, h = rect.height;
   const candidates: { key: SmallKey; distPx: number }[] = [];
   rig.inSceneSpace(() => {
-    const moon = minorMoons.pick(camera, x, y, w, h);
+    // Only objects in plain sight: anything behind a planet or moon can't be picked.
+    const moon = minorMoons.pick(camera, x, y, w, h, 8, inSight);
     if (moon) candidates.push({ key: `mn:${moon.index}`, distPx: moon.distPx - 1.5 });
-    const sat = satellites.pick(camera, x, y, w, h);
+    const sat = satellites.pick(camera, x, y, w, h, 7, inSight);
     if (sat) candidates.push({ key: `sat:${sat.index}`, distPx: sat.distPx - 1 }); // slight preference
-    const com = comets.pick(camera, x, y, w, h);
+    const com = comets.pick(camera, x, y, w, h, 8, inSight);
     if (com) candidates.push({ key: `com:${com.index}`, distPx: com.distPx - 0.5 });
     if (asteroids.group.visible) {
       const ast = asteroids.pick(renderer, camera, x, y);
-      if (ast) candidates.push({ key: `ast:${ast.index}`, distPx: ast.distPx });
+      if (ast && inSight(tmpR.subVectors(smallState(`ast:${ast.index}`).pos, origin))) candidates.push({ key: `ast:${ast.index}`, distPx: ast.distPx });
     }
   });
   candidates.sort((a, b) => a.distPx - b.distPx);
   if (candidates[0]) select(candidates[0].key);
-  else clearSelection();
+  else {
+    // Nothing small under the pointer: a tap on a planet's or moon's disc focuses it.
+    const body = bodyUnderPointer(x, y, w, h);
+    if (body) focusOn(body);
+    else clearSelection();
+  }
 });
 
 window.addEventListener('resize', () => {
@@ -678,6 +772,7 @@ function frame(): void {
   smallCache.clear();
 
   // 2. Camera: the floating origin is the camera's own world position.
+  applyPanKeys(dt);
   rig.update(dt, targetPosition);
   origin.copy(rig.world);
 
@@ -720,13 +815,12 @@ function frame(): void {
   if (pendingMissionFocus !== null && !time.seeking) {
     const k = pendingMissionFocus;
     pendingMissionFocus = null;
-    if (k === missionIndex) focusOn(`msn:${k}`);
+    if (k === missionIndex) focusOn(`msn:${k}`, undefined, true);
   }
   // While a mission is open, the body it was picked from keeps the main panel.
-  const focusIsMission = isSmall(rig.focus) && parseSmall(rig.focus).kind === 'msn';
-  const shown: TargetKey = selected ?? (focusIsMission ? (missionContext ?? 'sun') : rig.focus);
-  hud.update(dt, isSmall(shown) ? smallPanelData(shown) : bodyPanelData(shown));
-  hud.updateMission(missionIndex !== null ? missionPanelData(missionIndex) : null);
+  const shown = shownKey();
+  hud.update(dt, shown === closedPanelFor ? null : isSmall(shown) ? smallPanelData(shown) : bodyPanelData(shown));
+  hud.updateMission(missionIndex !== null && !missionPanelClosed ? missionPanelData(missionIndex) : null);
   asteroidPanel.update();
   satellitePanel.update(t);
 
@@ -752,7 +846,7 @@ function bodyPanelData(id: BodyId): PanelData {
     rows.push(['Inclination', `${radToDeg(el.i).toFixed(2)}°`]);
     rows.push(['Period', formatPeriod(el.period)]);
   }
-  return { title: def.name, link: bodyLink(id, def.name), color: def.color, rows, canFocus: false, canClear: false, missions: missionItems(id) };
+  return { title: def.name, link: bodyLink(id, def.name), summary: summaries[`body:${id}`], color: def.color, rows, canFocus: false, canClear: false, missions: missionItems(id) };
 }
 
 function smallPanelData(key: SmallKey): PanelData {
@@ -860,10 +954,17 @@ function minorMoonPanelData(index: number, s: SmallState, common: { canFocus: bo
     irregular && years > 15
       ? `Mean orbit fitted at 2025; the Sun perturbs this moon strongly, so ${Math.round(years)} years away its position along the orbit is only approximate.`
       : undefined;
-  return { title: m.name, link: minorMoonLink(m.name), subtitle: `Moon of ${planet.name}`, color: MINOR_MOON_COLOR, rows, note, ...common };
+  return { title: m.name, link: minorMoonLink(m.name), summary: summaries[`moon:${m.naif}`], subtitle: `Moon of ${planet.name}`, color: MINOR_MOON_COLOR, rows, note, ...common };
 }
 
 // --- Missions ------------------------------------------------------------------------------
+
+/** What the info panel shows: the selection, else the focused target (for a mission: its body). */
+function shownKey(): TargetKey {
+  if (selected) return selected;
+  const focusIsMission = isSmall(rig.focus) && parseSmall(rig.focus).kind === 'msn';
+  return focusIsMission ? (missionContext ?? 'sun') : rig.focus;
+}
 
 /** Open a mission: its panel, its trajectory (once loaded) and, with `fly`, the camera on the craft. */
 async function openMission(i: number, fly: boolean, distance?: number): Promise<void> {
@@ -877,6 +978,8 @@ async function openMission(i: number, fly: boolean, distance?: number): Promise<
   missionContext = pickedFromBody ? fromBody : (firstBody ?? fromBody ?? 'sun');
   missionIndex = i;
   missionTraj = null;
+  missionPanelClosed = false;
+  missionAnchor = `msn:${i}`;
   missionView.show(m.name, null);
   const traj = await missions.trajectory(i);
   if (missionIndex !== i) return;
@@ -893,25 +996,33 @@ async function openMission(i: number, fly: boolean, distance?: number): Promise<
       .sort((a, b) => a.d - b.d);
     missionContext = at !== 'sun' ? at : (dated[0]?.body ?? missionContext);
   }
+  if (fly && !traj) {
+    // No trajectory: show the body the mission went to (the one it was picked from), else Earth.
+    const body = missionContext && !isSmall(missionContext) ? missionContext : (firstBody ?? 'earth');
+    missionAnchor = body;
+    focusOn(body, undefined, true);
+  }
   if (fly && traj) {
     // Not flying yet (or long finished)? Bring time to the mission first.
     const t = time.timeMs;
     const msOf = (days: number) => (days + J2000_JD - 2440587.5) * 86_400_000;
     if (t < msOf(traj.t0) || t > msOf(traj.t1)) time.seek(msOf(arrivalDays(m, traj) ?? traj.t0 + 1));
-    else focusOn(`msn:${i}`, distance ?? defaultViewDistance(`msn:${i}`));
+    else focusOn(`msn:${i}`, distance, true);
     pendingMissionFocus = t < msOf(traj.t0) || t > msOf(traj.t1) ? i : null;
   }
 }
 /** Set while time glides to a mission; the camera follows once it arrives. */
 let pendingMissionFocus: number | null = null;
 
-function closeMission(): void {
+/** End the mission view (trajectory and panel); with `refocus`, return the camera to the mission's body. */
+function closeMission(refocus = true): void {
   const wasFocused = isSmall(rig.focus) && parseSmall(rig.focus).kind === 'msn';
   missionIndex = null;
   missionTraj = null;
+  missionAnchor = null;
   pendingMissionFocus = null;
   missionView.hide();
-  if (wasFocused) focusOn(missionContext && !isSmall(missionContext) ? missionContext : 'sun');
+  if (refocus && wasFocused) focusOn(missionContext && !isSmall(missionContext) ? missionContext : 'sun');
 }
 
 /** Target keys a mission lists ("mars", "sb:433"). */
@@ -943,7 +1054,7 @@ function onMissionAction(action: string): void {
   if (missionIndex === null) return;
   const m = missions.missions[missionIndex];
   const msOf = (days: number) => (days + J2000_JD - 2440587.5) * 86_400_000;
-  if (action === 'close') closeMission();
+  if (action === 'close') missionPanelClosed = true; // the mission stays shown until something else is focused
   else if (action === 'focus') focusOn(`msn:${missionIndex}`);
   else if (action === 'launch' && m.launch) {
     const ms = parseSimTime(m.launch);
@@ -1009,11 +1120,11 @@ function missionPanelData(i: number): MissionPanelData {
   if (m.trajectory) actions.push(['focus', 'Focus']);
   if (m.launch) actions.push(['launch', 'Launch']);
   if (m.targets.some((t) => t.date)) actions.push(['arrival', 'Arrival']);
-  actions.push(['close', '✕']);
   return {
     title: m.name,
     subtitle: m.agency,
     link: { url: links.wiki, site: 'Wikipedia' },
+    summary: summaries[`mission:${m.id}`],
     rows,
     links: links.nssdca ? [{ label: 'NASA spacecraft catalog (NSSDCA)', url: links.nssdca }] : [],
     note,

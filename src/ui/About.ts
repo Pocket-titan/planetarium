@@ -23,7 +23,7 @@ export class AboutDialog {
       </p>
       <p class="muted">
         Keys: <b>/</b> search · <b>Space</b> pause · <b>[ ]</b> slower / faster (slowing down past
-        real time runs backwards) · <b>N</b> now · <b>0–9</b> Sun…Pluto · <b>Esc</b> clear selection. The address bar always
+        real time runs backwards) · <b>N</b> now · <b>W A S D</b> move the view (Shift: faster; click the body to recentre) · <b>0–9</b> Sun…Pluto · <b>Esc</b> clear selection. The address bar always
         holds a link to the current view.
       </p>
 
@@ -55,6 +55,9 @@ export class AboutDialog {
           ${a('https://maps.jpl.nasa.gov/', 'JPL Solar System Simulator')} (unimaged areas filled with a neutral tone).</li>
         <li>Phobos and Deimos shapes: Ernst et al. (2023), via the
           ${a('https://sbmt.jhuapl.edu/shared-files/', 'JHU/APL Small Body Mapping Tool')}.</li>
+        <li>Short descriptions in the panels: opening sentences of the linked
+          ${a('https://en.wikipedia.org/', 'Wikipedia')} articles,
+          ${a('https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0')}.</li>
         <li>Missions: curated list; trajectories from ${a('https://ssd.jpl.nasa.gov/horizons/', 'JPL Horizons')}; links to
           Wikipedia and ${a('https://nssdc.gsfc.nasa.gov/nmc/', 'NASA NSSDCA')}. Satellite links: ${a('https://www.n2yo.com/', 'N2YO')}.</li>
       </ul>

@@ -6,7 +6,8 @@ export interface HudCallbacks {
   onFocus(id: BodyId): void;
   /** Focus the object currently shown in the info panel. */
   onFocusShown(): void;
-  onClearSelection(): void;
+  /** The info panel's ✕: clears a selection, or hides the panel of the focused body. */
+  onClosePanel(): void;
   /** A mission was picked from a body's mission list. */
   onMission(index: number): void;
   /** A button in the mission panel: 'focus', 'launch', 'arrival' or 'close'. */
@@ -42,6 +43,8 @@ export interface PanelData {
   note?: string;
   canFocus: boolean;
   canClear: boolean;
+  /** A two- or three-line description (from Wikipedia), shown under the title. */
+  summary?: string;
   /** Missions to this body, if any are known. */
   missions?: MissionItem[];
 }
@@ -51,6 +54,7 @@ export interface MissionPanelData {
   title: string;
   subtitle: string;
   link: { url: string; site: string };
+  summary?: string;
   rows: [string, string][];
   links: { label: string; url: string }[];
   note?: string;
@@ -65,7 +69,7 @@ export class Hud {
   private readonly warnEl: HTMLElement;
   private readonly infoEl: HTMLElement;
   private readonly infoFocusBtn: HTMLButtonElement;
-  private readonly infoClearBtn: HTMLButtonElement;
+  private readonly infoPanel: HTMLElement;
   private readonly missionEl: HTMLElement;
   private readonly missionBody: HTMLElement;
   private readonly missionActions: HTMLElement;
@@ -99,13 +103,14 @@ export class Hud {
       </div>
       <div class="hud-right">
         <div class="hud hud-info">
+          <button class="panel-close" data-info="close" title="Close panel" aria-label="Close panel">✕</button>
           <div class="info-body"></div>
           <div class="info-actions">
             <button data-info="focus">Focus</button>
-            <button data-info="clear" title="Clear selection (Esc)">✕</button>
           </div>
         </div>
         <div class="hud hud-mission" hidden>
+          <button class="panel-close" data-action="close" title="Close panel" aria-label="Close panel">✕</button>
           <div class="mission-body"></div>
           <div class="info-actions mission-actions"></div>
         </div>
@@ -136,9 +141,9 @@ export class Hud {
     this.warnEl = $('.hud-clock .warn');
     this.infoEl = $('.hud-info .info-body');
     this.infoFocusBtn = $('[data-info="focus"]');
-    this.infoClearBtn = $('[data-info="clear"]');
+    this.infoPanel = $('.hud-info');
     this.infoFocusBtn.addEventListener('click', () => cb.onFocusShown());
-    this.infoClearBtn.addEventListener('click', () => cb.onClearSelection());
+    $('[data-info="close"]').addEventListener('click', () => cb.onClosePanel());
     this.infoEl.addEventListener('click', (ev) => {
       const item = (ev.target as HTMLElement).closest<HTMLElement>('[data-mission]');
       if (item) cb.onMission(Number(item.dataset.mission));
@@ -146,6 +151,7 @@ export class Hud {
     this.missionEl = $('.hud-mission');
     this.missionBody = $('.mission-body');
     this.missionActions = $('.mission-actions');
+    $('.hud-mission .panel-close').addEventListener('click', () => cb.onMissionAction('close'));
     this.missionActions.addEventListener('click', (ev) => {
       const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
       if (btn) cb.onMissionAction(btn.dataset.action!);
@@ -219,7 +225,8 @@ export class Hud {
     for (const [bid, btn] of this.bodyButtons) btn.classList.toggle('active', bid === id);
   }
 
-  update(_dt: number, info: PanelData): void {
+  /** @param info the info panel's content, or null to hide it */
+  update(_dt: number, info: PanelData | null): void {
     const t = this.time;
     const dateText = formatSimTime(t.timeMs, precisionForRate(t.rate));
     if (this.dateEl.textContent !== dateText) this.dateEl.textContent = dateText;
@@ -242,14 +249,14 @@ export class Hud {
     if (this.rateEl.textContent !== rateText) this.rateEl.textContent = rateText;
     if (this.warnEl.textContent !== warn) this.warnEl.textContent = warn;
 
+    this.infoPanel.hidden = !info;
+    if (!info) return;
     const html = renderPanel(info);
     if (html !== this.lastInfoHtml) {
       this.infoEl.innerHTML = html;
       this.lastInfoHtml = html;
     }
-    this.infoFocusBtn.style.display = info.canFocus ? '' : 'none';
-    this.infoFocusBtn.parentElement!.style.display = info.canFocus || info.canClear ? '' : 'none';
-    this.infoClearBtn.style.display = info.canClear ? '' : 'none';
+    this.infoFocusBtn.parentElement!.style.display = info.canFocus ? '' : 'none';
   }
 
 
@@ -261,7 +268,7 @@ export class Hud {
       return;
     }
     const html =
-      renderPanel({ title: data.title, subtitle: data.subtitle, link: data.link, color: '#ffb454', rows: data.rows, note: data.note, canFocus: false, canClear: false }) +
+      renderPanel({ title: data.title, subtitle: data.subtitle, link: data.link, summary: data.summary, color: '#ffb454', rows: data.rows, note: data.note, canFocus: false, canClear: false }) +
       (data.links.length
         ? `<div class="mission-links">${data.links.map((l) => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener">${escapeHtml(l.label)}${EXTERNAL_ICON}</a>`).join('')}</div>`
         : '');
@@ -288,6 +295,7 @@ function renderPanel(p: PanelData): string {
   return (
     `<div class="info-title" style="--body-color:${p.color}">${title}</div>` +
     (p.subtitle ? `<div class="info-subtitle">${escapeHtml(p.subtitle)}</div>` : '') +
+    (p.summary ? `<p class="info-summary">${escapeHtml(p.summary)}</p>` : '') +
     p.rows
       .map(([k, v]) =>
         v === ''

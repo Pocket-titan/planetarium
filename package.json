@@ -12,12 +12,13 @@
     "data:asteroids": "python3 tools/build_asteroids.py",
     "data:comets": "python3 tools/build_comets.py",
     "data:satellites": "python3 tools/build_satellites.py",
-    "data": "npm run data:ephemeris && npm run data:moons && npm run data:missions && npm run data:asteroids && npm run data:comets && npm run data:satellites",
+    "data": "npm run data:ephemeris && npm run data:moons && npm run data:missions && npm run data:summaries && npm run data:asteroids && npm run data:comets && npm run data:satellites",
     "data:refresh": "python3 tools/refresh_data.py",
     "test:tools": "python3 -m unittest discover -s tools -p \"test_*.py\"",
     "data:ephemeris": "python3 tools/build_ephemeris.py",
     "data:moons": "python3 tools/build_moons.py && python3 tools/build_minor_moons.py",
     "data:missions": "python3 tools/build_missions.py",
+    "data:summaries": "python3 tools/build_summaries.py",
     "data:spacecraft": "python3 tools/build_spacecraft.py"
   },
   "dependencies": {

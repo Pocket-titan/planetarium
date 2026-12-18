@@ -172,6 +172,10 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
       share links (`?focus=mission:parker`)
 - [x] Moon textures (Caltech/JPL/USGS Voyager/Viking maps, loaded lazily) and shape models for Phobos and Deimos
       (Ernst et al. 2023, resampled to a radius grid)
+- [x] Round 3: no re-flight when re-focusing; WASD panning in the focused body's frame; ✕ on every panel (panels hide,
+      focus and missions stay until something else is focused); missions without a path focus their body; Wikipedia
+      summaries (body, 191 moons, missions); no brightness/size sliders; mobile: panels shown, layers on the left,
+      16 px inputs (no iOS zoom); picking ignores objects hidden behind planets and moons, a tap on a disc focuses it
 - [x] Labels no longer paint over panels; mobile layout (clock top-left, search top-right, collapsible layers
       panel, controls bottom); credits moved into the layers panel; smaller clock panel
 - [ ] Choose a licence for the code (LICENSE file)
