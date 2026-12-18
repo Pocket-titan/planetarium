@@ -10,6 +10,8 @@ export interface HudCallbacks {
   /** Focus the object currently shown in the info panel. */
   onFocusShown(): void;
   onClearSelection(): void;
+  /** URL of the current view, for the Share button. */
+  shareLink(): Promise<string>;
 }
 
 /** Content of the info panel: label/value rows; a row with an empty value is a sub-heading. */
@@ -76,6 +78,7 @@ export class Hud {
           <button data-act="pause" title="Play / pause (Space)">❚❚</button>
           <button data-act="faster" title="Faster (])">»</button>
           <button data-act="now" title="Jump to now (N)">Now</button>
+          <button class="share" title="Copy a link to this view (time, target, speed)">Share</button>
           <form class="goto">
             <input name="date" placeholder="YYYY-MM-DD [HH:MM]" spellcheck="false" autocomplete="off" />
             <button type="submit">Go</button>
@@ -88,7 +91,8 @@ export class Hud {
           <span class="jog-label">future</span>
         </div>
       </div>
-      <div class="credits-line">Textures: NASA; Solar System Scope (CC BY 4.0)</div>
+      <div class="credits-line">Data: NASA/JPL, CelesTrak · Textures: NASA, Solar System Scope (CC BY 4.0) ·
+        <button class="link-button about-open">About &amp; credits</button></div>
       `,
     );
 
@@ -127,6 +131,21 @@ export class Hud {
     root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) =>
       b.addEventListener('click', () => actions[b.dataset.act!]()),
     );
+
+    const shareBtn = $<HTMLButtonElement>('.hud-controls .share');
+    shareBtn.addEventListener('click', async () => {
+      const url = await cb.shareLink();
+      history.replaceState(null, '', url); // the address bar shows it too
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      } catch {
+        // No clipboard access (e.g. insecure context): the URL is still in the address bar.
+      }
+      shareBtn.textContent = copied ? 'Copied!' : 'Link in address bar';
+      setTimeout(() => (shareBtn.textContent = 'Share'), 1600);
+    });
 
     const form = $<HTMLFormElement>('.goto');
     const input = form.querySelector('input')!;

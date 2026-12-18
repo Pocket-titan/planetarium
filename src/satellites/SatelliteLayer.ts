@@ -15,6 +15,7 @@ import {
 import { json2satrec, sgp4, type OMMJsonObject, type SatRec } from 'satellite.js';
 import { SAT_CATEGORIES, SAT_CATEGORY_INDEX, type SatCategoryId } from './categories';
 import { HIDDEN, type WorkerRequest, type WorkerResponse } from './protocol';
+import { fetchJson } from '../util/fetchData';
 
 export interface SatelliteRecord extends OMMJsonObject {
   cat: SatCategoryId;
@@ -122,9 +123,7 @@ export class SatelliteLayer {
 
   async load(): Promise<void> {
     try {
-      const res = await fetch(this.url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      this.catalog = (await res.json()) as Catalog;
+      this.catalog = await fetchJson<Catalog>(this.url);
     } catch (err) {
       this.error = 'Satellite catalog not found. Run: npm run data:satellites';
       console.warn('[satellites]', err);

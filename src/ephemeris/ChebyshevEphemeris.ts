@@ -62,11 +62,20 @@ export class ChebyshevEphemeris {
     return lo;
   }
 
-  /** Start loading the chunk for `tdb` and its neighbours (no-op if loaded or loading). */
+  /**
+   * Start loading the chunk for `tdb` (no-op if loaded or loading), plus a neighbour once `tdb`
+   * is within 10% of the chunk's edge, so playback crosses the boundary without falling back.
+   * (Each chunk is ~2 MB; loading only what's needed keeps the first visit light.)
+   */
   request(tdb: number): void {
     if (!this.covers(tdb)) return;
     const i = this.chunkIndex(tdb);
-    for (const j of [i, i + 1, i - 1]) {
+    const c = this.manifest!.chunks[i];
+    const f = (tdb - c.t0) / (c.t1 - c.t0);
+    const want = [i];
+    if (f > 0.9) want.push(i + 1);
+    if (f < 0.1) want.push(i - 1);
+    for (const j of want) {
       const c = this.manifest!.chunks[j];
       if (!c || this.data.has(c.file) || this.loading.has(c.file)) continue;
       this.loading.add(c.file);

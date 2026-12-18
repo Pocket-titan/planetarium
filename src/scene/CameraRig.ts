@@ -62,6 +62,11 @@ export class CameraRig<K extends string> {
     return this.tmp.subVectors(positionOf(this.focus), this.world).length();
   }
 
+  /** Distance the camera is settling at: the end of a flight in progress, else the current one. */
+  restingDistance(positionOf: (k: K) => Vector3): number {
+    return this.transition?.endDistance ?? this.distance(positionOf);
+  }
+
   /**
    * Fly to `key`, ending `distance` km from it. `endDir` optionally fixes the final viewing
    * direction (unit vector from target to camera); by default the camera approaches from where it is.

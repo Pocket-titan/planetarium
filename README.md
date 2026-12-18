@@ -10,26 +10,38 @@ npm run build      # typecheck + production build
 npm run data             # all catalogs below
 npm run data:ephemeris   # JPL DE440 (kernel ~120 MB, auto-downloaded) → re-fitted chunks (22.8 MB)
 npm run data:moons       # JPL mean elements + Horizons calibration → public/data/moons
-npm run data:spacecraft  # JPL Horizons trajectories → public/data/spacecraft (11.2 MB)
-npm run data:refresh     # refresh what's due (satellites / comets / asteroids); not scheduled
-npm run data:asteroids   # JPL SBDB, ~110 MB cached in data/raw → public/data/asteroids (41.6 MB)
-npm run data:comets      # JPL SBDB → public/data/comets (0.5 MB)
-npm run data:satellites  # Space-Track full catalog if .env has credentials, else CelesTrak; cached 2 h
+npm run data:asteroids   # JPL SBDB, ~110 MB cached in data/raw → public/data/asteroids (25.6 MB orbits + 11 MB names)
+npm run data:comets      # JPL SBDB → public/data/comets (0.2 MB gzipped)
+npm run data:satellites  # CelesTrak GP + SATCAT, cached 2 h → public/data/satellites (1.2 MB gzipped)
+npm run data:refresh     # refresh what's due (satellites / comets / asteroids) in a local checkout
+npm run data:spacecraft  # JPL Horizons trajectories → data/spacecraft (not deployed; not shown in the app)
 npm run test:tools       # Python pipeline unit tests
 ```
 
-For the full satellite catalog, copy `.env.example` to `.env` (gitignored) and fill in your Space-Track
-username and password, then run `npm run data:satellites -- --source spacetrack`.
-
 Catalogs are generated, not committed (`public/data/` is gitignored). Without them the app still runs and
-shows a hint in the relevant panel.
+shows a hint in the relevant panel. Text catalogs are stored gzipped and un-gzipped in the browser
+(`src/util/fetchData.ts`), so they're small on any static host.
+
+## Deployment (GitHub Pages)
+
+`.github/workflows/deploy.yml` builds every catalog from its public source, runs the tests, builds the site
+and publishes it to GitHub Pages — on each push to `main`, every Monday and Thursday (fresh satellite
+elements, new asteroid epoch), and on demand (Actions tab → "Build data and deploy" → Run workflow).
+One-time setup: repository Settings → Pages → Source: **GitHub Actions**.
+
+What a visitor downloads: ~0.2 MB code, 3.4 MB textures, 2 MB ephemeris (one century), 1.4 MB satellites and
+comets, then asteroids streamed brightest-first (26 MB on desktop; 8 MB on phones, which start with the
+brightest ~500k). Asteroid names (11 MB) only load when the search is used.
 
 **Controls:** drag to rotate · right-drag to pan · scroll to zoom · click a label or list entry to focus ·
-`/` go to anything (planets, moons, spacecraft, comets, asteroids, satellites) · `Space` play/pause · `[` `]` slower/faster · `R` reverse · `N` now · `0`–`9` focus planets (0 = Sun) · `M` Moon ·
+`/` go to anything (planets, moons, comets, asteroids, satellites) · `Space` play/pause · `[` `]` slower/faster · `R` reverse · `N` now · `0`–`9` focus planets (0 = Sun) · `M` Moon ·
 click an asteroid, comet or satellite to select it · `F` focus selection · `Esc` clear ·
 drag the jog slider to scrub (1 hour/s … 1000 years/s) · type a date (e.g. `1969-07-20 20:17` or `-0500-03-21`) and press Go.
 
-Deep links: `?t=1969-07-20T20:17&focus=moon`
+**Share links** (the Share button copies one for the current view):
+`?t=1969-07-20T20:17Z&focus=moon&rate=1h` · `?focus=sat:25544` (NORAD ID) · `?focus=comet:1P/Halley&t=1986-02-09` ·
+`?focus=ast:99942` (number) or `ast:2024 YR4` (designation) · `&paused=1` · `&d=42000` (camera distance, km) ·
+rates `1s 1m 1h 6h 1d 1w 1mo 1y 10y 100y 1000y`, prefix `-` to run backwards.
 
 ## Layout
 ```
@@ -41,7 +53,7 @@ src/
   ephemeris/PlanetaryEphemeris.ts   DE440 / VSOP87 / moons combined provider
   ephemeris/moons.ts                moon models (L1.2 Galilean, calibrated mean elements)
   ephemeris/timescales.ts           UTC → TT → TDB
-  spacecraft/SpacecraftLayer.ts     Horizons trajectories, Hermite interpolation
+  spacecraft/SpacecraftLayer.ts     Horizons trajectories, Hermite interpolation (not used by the app)
   ephemeris/bodies.ts               body catalogue (radii, GM, colours, rings)
   math/kepler.ts                    osculating elements, Kepler + universal conic propagation, orbit paths
   scene/BodyView.ts                 sphere, rings, label, orbit line per body
@@ -55,15 +67,19 @@ src/
   satellites/sgp4.worker.ts         SGP4 batch propagation (TEME → J2000 ecliptic)
   ui/LayersPanel.ts                 tabbed bottom-right panel
   ui/GoToBox.ts, ui/fuzzy.ts        unified fuzzy search
-  ui/AsteroidPanel.ts               asteroid classes, comets, brightness, search
+  ui/AsteroidPanel.ts               asteroid classes, comets, brightness, size limit (drives chunk loading)
   ui/SatellitePanel.ts              satellite categories, data age, search
+  ui/link.ts                        share links: encode / decode the view in the query string
+  ui/About.ts                       "About & credits" dialog (data sources, licences)
+  util/fetchData.ts                 fetch with in-browser un-gzip
 tools/build_asteroids.py            SBDB → binary chunks (stdlib Python)
-tools/build_comets.py               SBDB → comets.json
-tools/build_satellites.py           Space-Track / CelesTrak → catalog.json
+tools/build_comets.py               SBDB → comets.json.gz
+tools/build_satellites.py           CelesTrak → catalog.json.gz
 tools/build_ephemeris.py            DE440 SPK → re-fitted Chebyshev chunks
 tools/build_moons.py                moon elements (JPL table + Horizons calibration)
 tools/build_spacecraft.py           Horizons → spacecraft trajectories
-tools/refresh_data.py               refresh due catalogs (for a future cron job)
+tools/refresh_data.py               refresh due catalogs in a local checkout
+.github/workflows/deploy.yml        build data + test + deploy to GitHub Pages
   ui/Hud.ts                         DOM HUD
   main.ts                           wiring + frame loop
 ```

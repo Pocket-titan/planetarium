@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { AU_KM, DEG } from '../math/constants';
 import { conicState, type ConicElements } from '../math/kepler';
+import { fetchJson } from '../util/fetchData';
 
 export const COMET_COLOR = '#9ff3ff';
 
@@ -97,9 +98,7 @@ export class CometLayer {
 
   async load(): Promise<void> {
     try {
-      const res = await fetch(this.url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as { data: [string, number, number, number, number, number, number, number | null, number | null, string][] };
+      const json = await fetchJson<{ data: [string, number, number, number, number, number, number, number | null, number | null, string][] }>(this.url);
       this.comets = json.data.map(([name, q, e, i, node, peri, tp, M1, K1, cls]) => ({
         name,
         conic: { q, e, i: i * DEG, node: node * DEG, peri: peri * DEG, tp },

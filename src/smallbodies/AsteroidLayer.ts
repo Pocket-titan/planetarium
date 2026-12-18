@@ -5,8 +5,6 @@ import {
   BufferGeometry,
   Color,
   Group,
-  InterleavedBuffer,
-  InterleavedBufferAttribute,
   type PerspectiveCamera,
   Points,
   ShaderMaterial,
@@ -21,6 +19,7 @@ import type { KeplerElements } from '../math/kepler';
 import { asteroidFragment, asteroidPickFragment, asteroidPickVertex, asteroidVertex } from './asteroidShaders';
 import { normalizeName } from '../ui/fuzzy';
 import { CLASS_CODES, CLASS_GROUPS, decodeH } from './classes';
+import { fetchBytes, fetchJson, fetchText } from '../util/fetchData';
 
 export interface AsteroidManifest {
   version: number;
@@ -41,16 +40,29 @@ export interface AsteroidInfo {
 }
 
 interface Chunk {
+  file: string;
   start: number;
   count: number;
-  orbits: Float32Array;
-  meta: Uint8Array;
-  points: Points;
-  pickMaterial: ShaderMaterial;
+  /** Largest H in this chunk (chunks are sorted by H, brightest first). */
+  maxH: number;
   namesFile: string;
+  /** Set once the orbit data has been downloaded. */
+  data?: ChunkData;
+  loading?: Promise<void>;
   names?: string[];
   normalized?: string[];
 }
+
+interface ChunkData {
+  semi: Float32Array; // a (AU)
+  quant: Uint16Array; // e, i, node, peri (see decode in elements())
+  mean: Uint16Array; // M at epoch
+  meta: Uint8Array; // H code, class
+  points: Points;
+  pickMaterial: ShaderMaterial;
+}
+
+const TWO_PI = 2 * Math.PI;
 
 const J2000_JD = 2451545.0;
 const PICK_SIZE = 9;
@@ -65,7 +77,8 @@ export class AsteroidLayer {
   loaded = 0;
   error: string | null = null;
 
-  private readonly chunks: Chunk[] = [];
+  private chunks: Chunk[] = [];
+  private maxH = 99;
   private readonly date = new Date();
   private dtDays = 0;
   private readonly uniforms = {
@@ -114,34 +127,76 @@ export class AsteroidLayer {
     return this.dtDays;
   }
 
-  /** Fetch the manifest, then every chunk in order (brightest first). */
-  async load(onChunk?: () => void): Promise<void> {
+  /** Number of objects in chunks needed for the current size limit (what `loaded` is heading to). */
+  get wanted(): number {
+    return this.chunks.filter((_, k) => this.needs(k)).reduce((n, c) => n + c.count, 0);
+  }
+
+  /**
+   * Fetch the manifest, then the orbit chunks needed for the current size limit, in order
+   * (brightest first). Raising the limit later with setMaxH() loads more.
+   */
+  async load(): Promise<void> {
     try {
-      const res = await fetch(`${this.baseUrl}/manifest.json`);
-      if (!res.ok) throw new Error(`manifest: HTTP ${res.status}`);
-      this.manifest = (await res.json()) as AsteroidManifest;
-      for (const c of this.manifest.chunks) {
-        const buf = await (await fetch(`${this.baseUrl}/${c.file}`)).arrayBuffer();
-        this.addChunk(buf, c.start, c.names);
-        onChunk?.();
-      }
+      this.manifest = await fetchJson<AsteroidManifest>(`${this.baseUrl}/manifest.json`);
+      if (this.manifest.version !== 2) throw new Error(`unsupported catalog version ${this.manifest.version}`);
+      this.chunks = this.manifest.chunks.map((c) => ({
+        file: c.file,
+        start: c.start,
+        count: c.count,
+        maxH: c.maxH ?? 99,
+        namesFile: c.names,
+      }));
+      await this.loadNeeded();
     } catch (err) {
       this.error = 'Asteroid catalog not found. Run: npm run data:asteroids';
       console.warn('[asteroids]', err);
     }
   }
 
-  private addChunk(buf: ArrayBuffer, start: number, namesFile: string): void {
+  /** A chunk is needed if it holds any object with H ≤ the size limit (chunk k starts after chunk k−1's max H). */
+  private needs(k: number): boolean {
+    return k === 0 || this.chunks[k - 1].maxH < this.maxH;
+  }
+
+  private async loadNeeded(): Promise<void> {
+    for (let k = 0; k < this.chunks.length; k++) {
+      if (this.needs(k)) await this.loadChunk(this.chunks[k]);
+    }
+  }
+
+  private loadChunk(chunk: Chunk): Promise<void> {
+    chunk.loading ??= fetchBytes(`${this.baseUrl}/${chunk.file}`)
+      .then((buf) => this.addChunk(chunk, buf))
+      .catch((err) => {
+        chunk.loading = undefined;
+        console.warn('[asteroids] chunk', chunk.file, err);
+      });
+    return chunk.loading;
+  }
+
+  /** Make sure the orbit chunk holding `index` is loaded (e.g. for a search result beyond the size limit). */
+  async ensureLoaded(index: number): Promise<boolean> {
+    const chunk = this.chunks.find((c) => index >= c.start && index < c.start + c.count);
+    if (!chunk) return false;
+    await this.loadChunk(chunk);
+    return !!chunk.data;
+  }
+
+  private addChunk(chunk: Chunk, buf: ArrayBuffer): void {
     const magic = new TextDecoder().decode(new Uint8Array(buf, 0, 4));
-    if (magic !== 'SSB1') throw new Error(`bad chunk magic ${magic}`);
+    if (magic !== 'SSB2') throw new Error(`bad chunk magic ${magic}`);
     const count = new DataView(buf).getUint32(4, true);
-    const orbits = new Float32Array(buf, 8, count * 6);
-    const meta = new Uint8Array(buf, 8 + count * 24, count * 2);
+    const semi = new Float32Array(buf, 8, count);
+    const quant = new Uint16Array(buf, 8 + count * 4, count * 4);
+    const mean = new Uint16Array(buf, 8 + count * 12, count);
+    const meta = new Uint8Array(buf, 8 + count * 14, count * 2);
+    const start = chunk.start;
 
     const geometry = new BufferGeometry();
-    const interleaved = new InterleavedBuffer(orbits, 6);
-    geometry.setAttribute('aOrbitA', new InterleavedBufferAttribute(interleaved, 3, 0));
-    geometry.setAttribute('aOrbitB', new InterleavedBufferAttribute(interleaved, 3, 3));
+    geometry.setAttribute('aSemi', new BufferAttribute(semi, 1));
+    geometry.setAttribute('aQuant', new BufferAttribute(quant, 4, true)); // normalized: q / 65535
+    geometry.setAttribute('aMean', new BufferAttribute(mean, 1, true));
     geometry.setAttribute('aMeta', new BufferAttribute(meta, 2));
     geometry.setDrawRange(0, count);
     geometry.boundingSphere = new Sphere(new Vector3(), 1e12); // positions are computed on the GPU
@@ -156,7 +211,7 @@ export class AsteroidLayer {
       vertexShader: asteroidPickVertex,
       fragmentShader: asteroidPickFragment,
     });
-    this.chunks.push({ start, count, orbits, meta, points, pickMaterial, namesFile });
+    chunk.data = { semi, quant, mean, meta, points, pickMaterial };
     this.loaded += count;
   }
 
@@ -196,8 +251,11 @@ export class AsteroidLayer {
     this.uniforms.uLimitMag.value = m;
   }
 
+  /** Size limit: only objects with absolute magnitude H ≤ h are drawn (and downloaded). */
   setMaxH(h: number): void {
+    this.maxH = h;
     this.uniforms.uMaxH.value = h;
+    if (this.manifest) void this.loadNeeded();
   }
 
   private refreshClassColors(): void {
@@ -219,15 +277,14 @@ export class AsteroidLayer {
 
   elements(index: number): KeplerElements | null {
     const loc = this.locate(index);
-    if (!loc) return null;
-    const o = loc.chunk.orbits;
-    const k = loc.local * 6;
-    return { a: o[k], e: o[k + 1], i: o[k + 2], node: o[k + 3], peri: o[k + 4], m0: o[k + 5] };
+    const d = loc?.chunk.data;
+    if (!loc || !d) return null;
+    return decodeElements(d.semi, d.quant, d.mean, loc.local);
   }
 
   classIndex(index: number): number {
     const loc = this.locate(index);
-    return loc ? loc.chunk.meta[loc.local * 2 + 1] : 0;
+    return loc?.chunk.data ? loc.chunk.data.meta[loc.local * 2 + 1] : 0;
   }
 
   /** Name and physical data; downloads the chunk's name table on first use. */
@@ -238,7 +295,7 @@ export class AsteroidLayer {
     const [name, h, d, flags = ''] = (names[loc.local] ?? '').split('\t');
     return {
       name: name || `#${index}`,
-      H: h ? Number(h) : decodeH(loc.chunk.meta[loc.local * 2]),
+      H: h ? Number(h) : loc.chunk.data ? decodeH(loc.chunk.data.meta[loc.local * 2]) : null,
       diameterKm: d ? Number(d) : null,
       neo: flags.includes('N'),
       pha: flags.includes('P'),
@@ -247,15 +304,32 @@ export class AsteroidLayer {
 
   private async loadNames(chunk: Chunk): Promise<string[]> {
     if (!chunk.names) {
-      const text = await (await fetch(`${this.baseUrl}/${chunk.namesFile}`)).text();
+      const text = await fetchText(`${this.baseUrl}/${chunk.namesFile}`);
       chunk.names = text.split('\n');
       normalizeChunk(chunk);
     }
     return chunk.names;
   }
 
-  /** Download all name tables (for search). */
+  /**
+   * Catalog index of the first object whose name satisfies `match`, loading name tables one
+   * chunk at a time (brightest first, so well-known objects resolve after a small download).
+   */
+  async findIndex(match: (name: string) => boolean): Promise<number | null> {
+    for (const chunk of this.chunks) {
+      const names = await this.loadNames(chunk);
+      for (let i = 0; i < chunk.count; i++) {
+        const line = names[i];
+        const tab = line.indexOf('\t');
+        if (match(tab >= 0 ? line.slice(0, tab) : line)) return chunk.start + i;
+      }
+    }
+    return null;
+  }
+
+  /** Download all name tables (for search), independent of which orbit chunks are loaded. */
   loadAllNames(): Promise<void> {
+    if (!this.manifest) return Promise.resolve();
     this.namesPromise ??= Promise.all(this.chunks.map((c) => this.loadNames(c))).then(() => undefined);
     return this.namesPromise;
   }
@@ -295,7 +369,8 @@ export class AsteroidLayer {
    * return the global index of the hit closest to the centre, or null.
    */
   pick(renderer: WebGLRenderer, camera: PerspectiveCamera, x: number, y: number): { index: number; distPx: number } | null {
-    if (this.chunks.length === 0) return null;
+    const loaded = this.chunks.filter((c) => c.data);
+    if (loaded.length === 0) return null;
     const w = renderer.domElement.clientWidth;
     const h = renderer.domElement.clientHeight;
     const half = Math.floor(PICK_SIZE / 2);
@@ -304,13 +379,13 @@ export class AsteroidLayer {
     const prevTarget = renderer.getRenderTarget();
     const prevAlpha = renderer.getClearAlpha();
     const prevColor = renderer.getClearColor(new Color());
-    for (const c of this.chunks) c.points.material = c.pickMaterial;
+    for (const c of loaded) c.data!.points.material = c.data!.pickMaterial;
     renderer.setRenderTarget(this.pickTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.render(this.group, camera);
     renderer.readRenderTargetPixels(this.pickTarget, 0, 0, PICK_SIZE, PICK_SIZE, this.pickBuffer);
-    for (const c of this.chunks) c.points.material = this.material;
+    for (const c of loaded) c.data!.points.material = this.material;
     renderer.setRenderTarget(prevTarget);
     renderer.setClearColor(prevColor, prevAlpha);
     camera.clearViewOffset();
@@ -331,6 +406,19 @@ export class AsteroidLayer {
     }
     return best;
   }
+}
+
+/** Decode one object's quantised elements (format SSB2, see tools/build_asteroids.py). */
+export function decodeElements(semi: Float32Array, quant: Uint16Array, mean: Uint16Array, k: number): KeplerElements {
+  const q = k * 4;
+  return {
+    a: semi[k],
+    e: quant[q] / 65535,
+    i: (quant[q + 1] / 65535) * Math.PI,
+    node: (quant[q + 2] / 65536) * TWO_PI,
+    peri: (quant[q + 3] / 65536) * TWO_PI,
+    m0: (mean[k] / 65536) * TWO_PI,
+  };
 }
 
 /** Pre-normalized names for search (done once, when a name table loads). */

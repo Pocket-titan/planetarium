@@ -35,6 +35,8 @@ import { normalizeName, matchScore } from './ui/fuzzy';
 import { GoToBox, type GoToResult } from './ui/GoToBox';
 import { LayersPanel } from './ui/LayersPanel';
 import { SatellitePanel } from './ui/SatellitePanel';
+import { AboutDialog } from './ui/About';
+import { asteroidLinkId, asteroidMatches, decodeLink, encodeLink, type FocusRef } from './ui/link';
 import './style.css';
 
 /**
@@ -58,9 +60,12 @@ const moonModels = new MoonModels(`${base}data/moons/moons.json`);
 const ephemeris = new PlanetaryEphemeris(deEphemeris, moonModels);
 deEphemeris.init().then(() => ephemeris.refreshRange());
 moonModels.load();
-const params = new URLSearchParams(location.search);
-const startMs = (params.get('t') && parseSimTime(params.get('t')!)) || Date.now();
-const time = new TimeController({ minMs: ephemeris.range.minMs, maxMs: ephemeris.range.maxMs }, startMs);
+// Shareable link state (see ui/link.ts): ?t=…&focus=…&rate=…&paused=1&d=…
+const link = decodeLink(location.search, parseSimTime);
+const time = new TimeController({ minMs: ephemeris.range.minMs, maxMs: ephemeris.range.maxMs }, link.timeMs ?? Date.now());
+if (link.presetIndex !== undefined) time.presetIndex = link.presetIndex;
+if (link.direction) time.direction = link.direction;
+if (link.paused) time.paused = true;
 
 // --- Renderer, camera, controls ----------------------------------------------------------
 const app = document.getElementById('app')!;
@@ -120,8 +125,8 @@ const labelPriority = [...BODIES].sort((a, b) => {
 
 // --- Small-object layers -----------------------------------------------------------------
 const asteroids = new AsteroidLayer(`${base}data/asteroids`, pixelRatio);
-const comets = new CometLayer(`${base}data/comets/comets.json`, pixelRatio);
-const satellites = new SatelliteLayer(`${base}data/satellites/catalog.json`, pixelRatio);
+const comets = new CometLayer(`${base}data/comets/comets.json.gz`, pixelRatio);
+const satellites = new SatelliteLayer(`${base}data/satellites/catalog.json.gz`, pixelRatio);
 scene.add(asteroids.group, comets.group, satellites.group);
 const selectionView = new SelectionView();
 scene.add(selectionView.root);
@@ -223,9 +228,10 @@ function selectionPath(key: SmallKey, s: SmallState): PathFiller {
 }
 
 // --- Focus -------------------------------------------------------------------------------
-const initialFocus = (params.get('focus') as BodyId | null) ?? 'sun';
-const startKey: TargetKey = BODY_BY_ID[initialFocus as BodyId] ? initialFocus : 'sun';
-const rig = new CameraRig<TargetKey>(camera, controls, startKey, new Vector3(1, -1.6, 0.9).setLength(defaultViewDistance(startKey)));
+const linkBody = link.focus?.kind === 'body' && BODY_BY_ID[link.focus.id as BodyId] ? (link.focus.id as BodyId) : null;
+const startKey: TargetKey = linkBody ?? 'sun';
+const startDistance = linkBody && link.distanceKm ? Math.max(link.distanceKm, BODY_BY_ID[linkBody].radiusKm * 1.05) : defaultViewDistance(startKey);
+const rig = new CameraRig<TargetKey>(camera, controls, startKey, new Vector3(1, -1.6, 0.9).setLength(startDistance));
 controls.minDistance = targetRadius(startKey) * 1.05;
 
 function targetPosition(key: TargetKey): Vector3 {
@@ -293,17 +299,21 @@ const hud = new Hud(
       if (selected) focusOn(selected);
     },
     onClearSelection: clearSelection,
+    shareLink: currentLink,
   },
 );
 hud.setFocus(rig.focus);
 if (!isSmall(rig.focus)) rt(rig.focus).view.setFocused(true);
 
 const layers = new LayersPanel(app);
-const asteroidPanel = new AsteroidPanel(layers.add('small', 'Asteroids & comets'), asteroids, comets);
+// Phones and small-memory devices start with the brighter ~500k asteroids (8 MB instead of 26 MB,
+// and a third of the vertex work); the size-limit slider loads the rest on demand.
+const lowPower = matchMedia('(pointer: coarse)').matches || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
+const asteroidPanel = new AsteroidPanel(layers.add('small', 'Asteroids & comets'), asteroids, comets, lowPower ? 17 : 30);
 const satellitePanel = new SatellitePanel(layers.add('sat', 'Satellites'), satellites);
-asteroids.load();
-comets.load();
-satellites.load();
+const asteroidsLoaded = asteroids.load();
+const cometsLoaded = comets.load();
+const satellitesLoaded = satellites.load();
 
 // --- Go to: one fuzzy search over everything ----------------------------------------------
 interface SearchEntry {
@@ -365,17 +375,78 @@ function searchEverything(query: string, limit: number): GoToResult[] {
 const goTo = new GoToBox(
   app,
   searchEverything,
-  (key) => {
-    const k = key as TargetKey;
-    if (isSmall(k)) select(k);
-    focusOn(k);
-  },
+  (key) => void goToTarget(key as TargetKey),
   async () => {
-    // Asteroid names (~35 MB) are only fetched when the search is first used.
-    while (asteroids.manifest && asteroids.loaded < asteroids.total) await new Promise((r) => setTimeout(r, 200));
+    // Asteroid names (~11 MB gzipped) are only fetched when the search is first used.
+    await asteroidsLoaded;
     await asteroids.loadAllNames();
   },
 );
+
+/** Select (small objects) and fly to a target; loads an asteroid's orbit chunk first if needed. */
+async function goToTarget(key: TargetKey, distance?: number): Promise<void> {
+  if (isSmall(key)) {
+    const { kind, index } = parseSmall(key);
+    if (kind === 'ast' && !(await asteroids.ensureLoaded(index))) return;
+    select(key);
+  }
+  focusOn(key, distance ?? defaultViewDistance(key));
+}
+
+/** Resolve a link's small-object focus once its catalog is in. */
+async function resolveLinkFocus(f: FocusRef): Promise<SmallKey | null> {
+  if (f.kind === 'sat') {
+    await satellitesLoaded;
+    const i = satellites.catalog?.objects.findIndex((o) => Number(o.NORAD_CAT_ID) === f.norad) ?? -1;
+    return i >= 0 ? `sat:${i}` : null;
+  }
+  if (f.kind === 'comet') {
+    await cometsLoaded;
+    const want = normalizeName(f.name);
+    const i = comets.comets.findIndex((c) => c.name === f.name || normalizeName(c.name) === want);
+    return i >= 0 ? `com:${i}` : null;
+  }
+  if (f.kind === 'ast') {
+    await asteroidsLoaded;
+    const i = await asteroids.findIndex((name) => asteroidMatches(name, f.id));
+    return i !== null ? `ast:${i}` : null;
+  }
+  return null;
+}
+
+if (link.focus && link.focus.kind !== 'body') {
+  resolveLinkFocus(link.focus).then((key) => {
+    if (key) void goToTarget(key, link.distanceKm);
+    else console.warn('[link] not found:', link.focus);
+  });
+}
+
+/** Link to the current view: time, focused target, rate and camera distance. */
+async function currentLink(): Promise<string> {
+  const key = rig.focus;
+  let focus: FocusRef | undefined;
+  if (!isSmall(key)) focus = { kind: 'body', id: key };
+  else {
+    const { kind, index } = parseSmall(key);
+    if (kind === 'sat') focus = { kind: 'sat', norad: Number(satellites.record(index)!.NORAD_CAT_ID) };
+    else if (kind === 'com') focus = { kind: 'comet', name: comets.comets[index].name };
+    else {
+      const info = await asteroids.info(index);
+      if (info) focus = { kind: 'ast', id: asteroidLinkId(info.name) };
+    }
+  }
+  const qs = encodeLink({
+    timeMs: time.timeMs,
+    focus,
+    presetIndex: time.presetIndex,
+    direction: time.direction,
+    paused: time.paused,
+    distanceKm: rig.restingDistance(targetPosition),
+  });
+  return `${location.origin}${location.pathname}?${qs}`;
+}
+
+new AboutDialog(app);
 
 // --- Input -------------------------------------------------------------------------------
 const FOCUS_KEYS: BodyId[] = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];

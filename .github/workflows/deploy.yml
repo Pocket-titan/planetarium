@@ -1,0 +1,96 @@
+# Rebuild the data catalogs from their public sources, test, and publish to GitHub Pages.
+#
+# Runs on every push to main, twice a week (fresh satellite element sets and a new asteroid
+# epoch), and on demand from the Actions tab ("Run workflow").
+#
+# The static data (DE440 ephemeris, moon models) never changes, so it is cached and only rebuilt
+# when its build scripts change. Satellites, comets and asteroids are downloaded fresh each run.
+#
+# Note: GitHub pauses scheduled workflows in public repositories after 60 days without commits;
+# re-enable it from the Actions tab (or push anything) if that happens.
+name: Build data and deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1,4' # Mondays and Thursdays, 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - run: npm ci
+
+      - name: Restore static data (ephemeris, moons)
+        id: static-data
+        uses: actions/cache@v4
+        with:
+          path: |
+            public/data/ephemeris
+            public/data/moons
+          key: static-data-${{ hashFiles('tools/build_ephemeris.py', 'tools/build_moons.py') }}
+
+      - name: Build static data (DE440 download ~120 MB, Horizons)
+        if: steps.static-data.outputs.cache-hit != 'true'
+        run: |
+          npm run data:ephemeris
+          npm run data:moons
+
+      - name: Build catalogs (JPL SBDB, CelesTrak)
+        run: |
+          npm run data:asteroids
+          npm run data:comets
+          npm run data:satellites
+
+      - name: Test
+        run: |
+          npm run test:tools
+          npm test
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build site
+        run: npm run build
+        env:
+          # '' for a custom domain or user site, '/<repo>' for a project site.
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

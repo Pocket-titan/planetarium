@@ -7,8 +7,14 @@ Osculating elements are heliocentric, J2000 mean ecliptic, the same frame the ap
 
 Output (public/data/asteroids/):
   manifest.json          epoch, class table, list of chunks
-  chunk_NNN.bin          'SSB1' | u32 count | f32[count*6] (a AU, e, i, node, peri, M rad) | u8[count*2] (Hcode, class)
-  names_NNN.tsv          one line per object: name \t H \t diameter_km \t flags (N = NEO, P = PHA)
+  chunk_NNN.bin          'SSB2' | u32 count | f32[count] a (AU) | u16[count*4] (e, i, node, peri) | u16[count] M
+                         | u8[count*2] (Hcode, class)                                     — 16 bytes per object
+  names_NNN.tsv.gz       gzip; one line per object: name \t H \t diameter_km \t flags (N = NEO, P = PHA)
+
+Quantisation (u16): e = q/65535; i = q/65535·π; node, peri, M = q/65536·2π. The angle step is
+9.6e-5 rad, i.e. ≲ 45,000 km at 3 AU: invisible at any zoom where the belt is visible, and of the
+same order as the two-body drift half a year from the epoch. a stays float32 because the mean
+motion (and therefore the along-track drift over years) depends on it.
 
 Objects are sorted by absolute magnitude H (brightest first), so the client can stream chunks
 progressively. Every mean anomaly is moved to one common epoch, so the GPU only needs a single
@@ -29,6 +35,7 @@ import gzip
 import json
 import math
 import struct
+import io
 import sys
 import time
 import urllib.parse
@@ -64,6 +71,24 @@ def encode_h(h: float | None) -> int:
     if h is None:
         return H_UNKNOWN
     return max(0, min(254, round((h + 2.0) * 7.0)))
+
+
+def q_unit(x: float) -> int:
+    """[0, 1] → u16 (decoded as q / 65535)."""
+    return max(0, min(65535, round(x * 65535.0)))
+
+
+def q_angle(deg: float) -> int:
+    """Angle in degrees → u16 (decoded as q / 65536 · 2π)."""
+    return round((deg % 360.0) / 360.0 * 65536.0) % 65536
+
+
+def write_gzip(path: Path, data: bytes) -> None:
+    """Deterministic gzip (no timestamp), so unchanged data gives identical files."""
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=9, mtime=0) as g:
+        g.write(data)
+    path.write_bytes(buf.getvalue())
 
 
 def fetch_page(index: int, refresh: bool, limit: int) -> list[list]:
@@ -171,41 +196,47 @@ def build(rows: list[list]) -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for old in OUT_DIR.glob("chunk_*.bin"):
         old.unlink()
-    for old in OUT_DIR.glob("names_*.tsv"):
-        old.unlink()
+    for pattern in ("names_*.tsv", "names_*.tsv.gz"):
+        for old in OUT_DIR.glob(pattern):
+            old.unlink()
 
     chunks = []
     class_counts = [0] * len(CLASSES)
     for k, (lo, hi) in enumerate(chunk_bounds(len(objs))):
         part = objs[lo:hi]
-        floats = array("f")
+        semi = array("f")
+        quant = array("H")
+        mean = array("H")
         meta = bytearray()
         names = []
         for o in part:
             n_deg = K_DEG / o["a"] ** 1.5
             m_ref = (o["ma"] + n_deg * (epoch_ref - o["epoch"])) % 360.0
-            floats.extend(
-                (o["a"], o["e"], math.radians(o["i"]), math.radians(o["om"]), math.radians(o["w"]), math.radians(m_ref))
-            )
+            semi.append(o["a"])
+            quant.extend((q_unit(o["e"]), q_unit(o["i"] / 180.0), q_angle(o["om"]), q_angle(o["w"])))
+            mean.append(q_angle(m_ref))
             meta += bytes((encode_h(o["H"]), o["cls"]))
             class_counts[o["cls"]] += 1
             h = "" if o["H"] is None else f"{o['H']:g}"
             d = "" if o["diameter"] is None else f"{o['diameter']:g}"
             names.append(f"{o['name']}\t{h}\t{d}\t{o['flags']}")
         if sys.byteorder != "little":
-            floats.byteswap()
-        bin_name, names_name = f"chunk_{k:03d}.bin", f"names_{k:03d}.tsv"
+            for arr in (semi, quant, mean):
+                arr.byteswap()
+        bin_name, names_name = f"chunk_{k:03d}.bin", f"names_{k:03d}.tsv.gz"
         with open(OUT_DIR / bin_name, "wb") as f:
-            f.write(b"SSB1")
+            f.write(b"SSB2")
             f.write(struct.pack("<I", len(part)))
-            f.write(floats.tobytes())
+            f.write(semi.tobytes())
+            f.write(quant.tobytes())
+            f.write(mean.tobytes())
             f.write(bytes(meta))
-        (OUT_DIR / names_name).write_text("\n".join(names) + "\n", encoding="utf-8")
+        write_gzip(OUT_DIR / names_name, ("\n".join(names) + "\n").encode("utf-8"))
         max_h = max((o["H"] for o in part if o["H"] is not None), default=None)
         chunks.append({"file": bin_name, "names": names_name, "count": len(part), "start": lo, "maxH": max_h})
 
     manifest = {
-        "version": 1,
+        "version": 2,
         "source": "NASA/JPL Small-Body Database Query API",
         "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "frame": "heliocentric J2000 ecliptic",
@@ -216,7 +247,9 @@ def build(rows: list[list]) -> None:
     }
     (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     size_mb = sum((OUT_DIR / c["file"]).stat().st_size for c in chunks) / 1e6
-    print(f"built {len(objs):,} asteroids ({skipped:,} skipped) in {len(chunks)} chunks, {size_mb:.1f} MB binary")
+    names_mb = sum((OUT_DIR / c["names"]).stat().st_size for c in chunks) / 1e6
+    print(f"built {len(objs):,} asteroids ({skipped:,} skipped) in {len(chunks)} chunks, "
+          f"{size_mb:.1f} MB binary + {names_mb:.1f} MB names")
     print(f"common epoch JD {epoch_ref} TDB")
 
 

@@ -2,10 +2,9 @@ node_modules
 dist
 .DS_Store
 *.local
-data/raw
+data/
 public/data/
 .env
 .env.*
-!.env.example
 __pycache__/
 *.pyc

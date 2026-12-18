@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Refresh all generated catalogs in public/data/. Intended to be run on a schedule; it is NOT
-scheduled anywhere yet.
+Refresh the catalogs in public/data/ that go stale: satellites, comets, asteroids. The GitHub
+Actions workflow (.github/workflows/deploy.yml) rebuilds all data from scratch instead; this script
+is for keeping a long-lived local checkout or server current.
 
 Cadence (each source's own caching still applies):
   * satellites  every run       (element sets go stale in days; providers allow ~hourly at most)
@@ -12,10 +13,8 @@ Usage:
   python3 tools/refresh_data.py            # refresh what is due
   python3 tools/refresh_data.py --all      # force everything (still honours the 2 h download caches)
 
-Scheduling later, e.g. every 6 hours with cron (repo path adjusted):
+Example cron entry (every 6 hours, repo path adjusted):
   0 */6 * * *  cd /path/to/solar-system && /usr/bin/python3 tools/refresh_data.py >> data/refresh.log 2>&1
-or a GitHub Actions workflow with `on: schedule: - cron: "0 */6 * * *"` that runs this script with
-SPACETRACK_USERNAME / SPACETRACK_PASSWORD as repository secrets and deploys public/data/.
 
 Exit code is non-zero if any step failed; earlier outputs are left in place on failure.
 """
@@ -32,8 +31,8 @@ DATA = ROOT / "public" / "data"
 
 STEPS = [
     # (name, script, output file used to judge age, default max age in days or None = every run)
-    ("satellites", "build_satellites.py", DATA / "satellites" / "catalog.json", None),
-    ("comets", "build_comets.py", DATA / "comets" / "comets.json", 1.0),
+    ("satellites", "build_satellites.py", DATA / "satellites" / "catalog.json.gz", None),
+    ("comets", "build_comets.py", DATA / "comets" / "comets.json.gz", 1.0),
     ("asteroids", "build_asteroids.py", DATA / "asteroids" / "manifest.json", 7.0),
 ]
 

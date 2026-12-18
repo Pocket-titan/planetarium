@@ -13,6 +13,8 @@ export class AsteroidPanel {
     el: HTMLElement,
     private readonly layer: AsteroidLayer,
     private readonly comets: CometLayer,
+    /** Initial size limit (H); 30 = all. Lower values download fewer chunks. */
+    initialMaxH = 30,
   ) {
     el.innerHTML = `
       <div class="section-title">Asteroids <span class="ast-count"></span></div>
@@ -28,7 +30,7 @@ export class AsteroidPanel {
       </label>
       <label class="ast-mag ast-size">
         <span>Size limit <span class="ast-mag-value"></span></span>
-        <input type="range" min="4" max="30" step="0.5" value="30" />
+        <input type="range" min="4" max="30" step="0.5" value="${initialMaxH}" />
       </label>`;
     this.countEl = el.querySelector('.ast-count')!;
     this.statusEl = el.querySelector('.sat-status')!;
@@ -78,10 +80,14 @@ export class AsteroidPanel {
     if (this.cometCountEl.textContent === '' && this.comets.count) this.cometCountEl.textContent = this.comets.count.toLocaleString('en-US');
     const m = this.layer.manifest;
     if (!m) return;
+    const n = (x: number) => x.toLocaleString('en-US');
+    const { loaded } = this.layer;
     const text =
-      this.layer.loaded < m.count
-        ? `loading ${this.layer.loaded.toLocaleString('en-US')} / ${m.count.toLocaleString('en-US')}`
-        : m.count.toLocaleString('en-US');
+      loaded < this.layer.wanted
+        ? `loading ${n(loaded)} / ${n(this.layer.wanted)}`
+        : loaded < m.count
+          ? `${n(loaded)} of ${n(m.count)}`
+          : n(m.count);
     if (this.countEl.textContent !== text) {
       this.countEl.textContent = text;
       for (const g of CLASS_GROUPS) {

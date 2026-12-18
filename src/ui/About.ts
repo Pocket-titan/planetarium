@@ -1,0 +1,73 @@
+/**
+ * "About & credits" dialog: data sources, texture licences and software credits. The CC BY 4.0
+ * textures require attribution; NASA/JPL data is public domain but credited as a courtesy;
+ * CelesTrak asks for attribution.
+ */
+const REPO_URL: string | undefined = import.meta.env.VITE_REPO_URL;
+
+const a = (href: string, text: string) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+
+export class AboutDialog {
+  private readonly dialog: HTMLDialogElement;
+
+  constructor(root: HTMLElement) {
+    this.dialog = document.createElement('dialog');
+    this.dialog.className = 'about';
+    this.dialog.innerHTML = `
+      <form method="dialog"><button class="about-close" title="Close (Esc)">✕</button></form>
+      <h2>Solar System</h2>
+      <p>
+        A real-time 3-D model of the solar system: planets, major moons, 1.6 million asteroids, 4,000 comets
+        and ~20,000 artificial satellites, at any date between 1550 and 2650 (approximate beyond that).
+        Positions are computed from published orbits, not animated by hand.
+      </p>
+      <p class="muted">
+        Keys: <b>/</b> search · <b>Space</b> pause · <b>[ ]</b> slower / faster · <b>R</b> reverse ·
+        <b>N</b> now · <b>0–9</b> Sun…Pluto · <b>Esc</b> clear selection. <b>Share</b> copies a link to the current view.
+      </p>
+
+      <h3>Data</h3>
+      <ul>
+        <li>Planets, Sun and Moon: ${a('https://ssd.jpl.nasa.gov/planets/eph_export.html', 'JPL DE440')} planetary
+          ephemeris (NASA/JPL-Caltech), refitted to 0.5 km. Outside 1550–2650:
+          VSOP87 via ${a('https://github.com/cosinekitty/astronomy', 'Astronomy Engine')}.</li>
+        <li>Moons: Galilean moons from Astronomy Engine; others from
+          ${a('https://ssd.jpl.nasa.gov/sats/elem/', 'JPL mean orbital elements')} calibrated against
+          ${a('https://ssd.jpl.nasa.gov/horizons/', 'JPL Horizons')}.</li>
+        <li>Asteroids and comets: ${a('https://ssd.jpl.nasa.gov/tools/sbdb_query.html', 'JPL Small-Body Database')}.
+          Two-body orbits: accurate to ~0.0001 AU near the catalog epoch, drifting over years.</li>
+        <li>Artificial satellites: orbital elements and catalog data courtesy of
+          ${a('https://celestrak.org', 'CelesTrak')}, propagated with SGP4
+          (${a('https://github.com/shashwatak/satellite-js', 'satellite.js')}). Element sets are only
+          meaningful within weeks of their epoch.</li>
+      </ul>
+
+      <h3>Textures</h3>
+      <ul>
+        <li>Earth: ${a('https://visibleearth.nasa.gov/images/57752', 'NASA Visible Earth, Blue Marble')} (public domain).</li>
+        <li>Moon, Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune:
+          ${a('https://www.solarsystemscope.com/textures/', 'Solar System Scope')}, licensed
+          ${a('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')} (resized and re-encoded).</li>
+      </ul>
+
+      <h3>Software</h3>
+      <ul>
+        <li>${a('https://threejs.org', 'three.js')} (MIT), Astronomy Engine by Don Cross (MIT),
+          satellite.js (MIT).</li>
+        ${REPO_URL ? `<li>Source code: ${a(REPO_URL, REPO_URL.replace(/^https:\/\//, ''))}</li>` : ''}
+      </ul>
+
+      <p class="muted">For education and fun — not for navigation, observation planning or collision assessment.</p>
+    `;
+    root.append(this.dialog);
+    root.querySelectorAll('.about-open').forEach((el) => el.addEventListener('click', () => this.open()));
+    // Click on the backdrop closes.
+    this.dialog.addEventListener('click', (ev) => {
+      if (ev.target === this.dialog) this.dialog.close();
+    });
+  }
+
+  open(): void {
+    this.dialog.showModal();
+  }
+}

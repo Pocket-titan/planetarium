@@ -6,7 +6,7 @@ Comets are kept as perihelion elements (q, e, i, node, peri, tp) because many or
 parabolic or hyperbolic (e >= 1), where a / mean anomaly are undefined. They are few enough to
 propagate on the CPU every frame.
 
-Output: public/data/comets/comets.json
+Output: public/data/comets/comets.json.gz (gzip; the app un-gzips it in the browser)
   { epochNote, fields: [...], data: [[name, q AU, e, i°, node°, peri°, tp JD TDB, M1, K1, class], ...] }
 
 Usage: python3 tools/build_comets.py [--refresh]
@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw" / "sbdb" / "comets.json.gz"
-OUT = ROOT / "public" / "data" / "comets" / "comets.json"
+OUT = ROOT / "public" / "data" / "comets" / "comets.json.gz"
 API = "https://ssd-api.jpl.nasa.gov/sbdb_query.api"
 FIELDS = ["full_name", "q", "e", "i", "om", "w", "tp", "M1", "K1", "class"]
 
@@ -65,7 +65,8 @@ def main() -> None:
             continue
         out.append([name.strip(), *vals, num(m1), num(k1), cls or "COM"])
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(
+    (OUT.parent / "comets.json").unlink(missing_ok=True)  # pre-gzip output
+    payload = (
         json.dumps(
             {
                 "source": "NASA/JPL Small-Body Database Query API",
@@ -74,9 +75,10 @@ def main() -> None:
                 "data": out,
             },
             separators=(",", ":"),
-        ),
-        encoding="utf-8",
-    )
+        )
+    ).encode("utf-8")
+    with gzip.GzipFile(OUT, "wb", compresslevel=9, mtime=0) as g:
+        g.write(payload)
     print(f"built {len(out):,} comets ({skipped} skipped) → {OUT.relative_to(ROOT)} ({OUT.stat().st_size / 1e3:.0f} kB)")
 
 

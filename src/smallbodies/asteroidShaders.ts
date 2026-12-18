@@ -11,8 +11,10 @@ const common = /* glsl */ `
   #include <common>
   #include <logdepthbuf_pars_vertex>
 
-  attribute vec3 aOrbitA;   // a (AU), e, i (rad)
-  attribute vec3 aOrbitB;   // node, peri, mean anomaly at epoch (rad)
+  // Quantised elements (format SSB2, see tools/build_asteroids.py and decodeElements()).
+  attribute float aSemi;    // a (AU)
+  attribute vec4 aQuant;    // e, i, node, peri as normalized u16 (q / 65535)
+  attribute float aMean;    // mean anomaly at epoch, normalized u16
   attribute vec2 aMeta;     // H code (u8), class index
 
   uniform float uDt;            // days since the catalog epoch (TDB)
@@ -35,10 +37,12 @@ const common = /* glsl */ `
     color = uClassColor[int(aMeta.y + 0.5)];
     if (color.a < 0.5 || H > uMaxH) return false;
 
-    float a = aOrbitA.x, e = aOrbitA.y, inc = aOrbitA.z;
-    float node = aOrbitB.x, peri = aOrbitB.y;
+    // Angles are stored as q / 65536 · 2π; normalized attributes give q / 65535.
+    const float ANGLE = PI2 * 65535.0 / 65536.0;
+    float a = aSemi, e = aQuant.x, inc = aQuant.y * PI;
+    float node = aQuant.z * ANGLE, peri = aQuant.w * ANGLE;
     float n = GAUSS_K / (a * sqrt(a));
-    float M = mod(aOrbitB.z + n * uDt + PI, PI2) - PI;
+    float M = mod(aMean * ANGLE + n * uDt + PI, PI2) - PI;
     float E = e < 0.8 ? M : sign(M) * PI;
     for (int k = 0; k < 12; k++) {
       float d = (E - e * sin(E) - M) / (1.0 - e * cos(E));

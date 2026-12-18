@@ -1,15 +1,18 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { resolve } from 'node:path';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { AU_KM } from '../math/constants';
 import { keplerState, type KeplerElements } from '../math/kepler';
+import { decodeElements } from './AsteroidLayer';
 
 /**
  * Checks the built catalog + two-body propagation against JPL Horizons heliocentric
  * ecliptic J2000 vectors (fetched 2026-12-09). Skipped when the catalog hasn't been built.
  *
- * Measured on 2026-12-09 (183 days after the catalog epoch): Ceres 20,400 km, Apophis 24,100 km.
+ * Measured 183 days after the catalog epoch: float32 catalog (SSB1) Ceres 20,400 km, Apophis 24,100 km;
+ * u16-quantised catalog (SSB2, refreshed 2026-12-18) Ceres 10,700 km, Apophis 23,100 km.
  * Two-body motion ignores planetary perturbations, so error grows with |t − epoch|.
  */
 const DIR = resolve(import.meta.dirname, '../../public/data/asteroids');
@@ -18,13 +21,14 @@ const haveCatalog = existsSync(`${DIR}/manifest.json`);
 function findByName(fragment: string): { el: KeplerElements; epoch: number } {
   const manifest = JSON.parse(readFileSync(`${DIR}/manifest.json`, 'utf8'));
   for (const c of manifest.chunks) {
-    const names = readFileSync(`${DIR}/${c.names}`, 'utf8').split('\n');
+    const names = gunzipSync(readFileSync(`${DIR}/${c.names}`)).toString('utf8').split('\n');
     const i = names.findIndex((l: string) => l.split('\t')[0].includes(fragment));
     if (i < 0) continue;
-    const buf = readFileSync(`${DIR}/${c.file}`);
-    const f = new Float32Array(buf.buffer, buf.byteOffset + 8, c.count * 6);
-    const k = i * 6;
-    return { el: { a: f[k], e: f[k + 1], i: f[k + 2], node: f[k + 3], peri: f[k + 4], m0: f[k + 5] }, epoch: manifest.epochJdTdb };
+    const src = readFileSync(`${DIR}/${c.file}`);
+    const buf = src.buffer.slice(src.byteOffset, src.byteOffset + src.byteLength);
+    const n = c.count;
+    const el = decodeElements(new Float32Array(buf, 8, n), new Uint16Array(buf, 8 + n * 4, n * 4), new Uint16Array(buf, 8 + n * 12, n), i);
+    return { el, epoch: manifest.epochJdTdb };
   }
   throw new Error(`${fragment} not found`);
 }

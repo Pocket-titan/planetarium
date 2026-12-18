@@ -1,7 +1,7 @@
 # Solar System Simulator — Plan
 
-A browser-based 3‑D model of the solar system that uses public data: planets, moons, asteroids, comets,
-artificial satellites and spacecraft. You can scrub through time freely: pause, fast-forward,
+A browser-based 3‑D model of the solar system that uses public data: planets, moons, asteroids, comets
+and artificial satellites. You can scrub through time freely: pause, fast-forward,
 rewind, or jump to any date. Target: **60 FPS on a mid-range laptop**.
 
 ---
@@ -31,14 +31,15 @@ rewind, or jump to any date. Target: **60 FPS on a mid-range laptop**.
 | Concern | Choice | Notes |
 |---|---|---|
 | Language / build | TypeScript + Vite | |
-| Rendering | Three.js (`WebGLRenderer` now, `WebGPURenderer` from Phase 2/3) | WebGPU is needed for compute-shader propagation |
+| Rendering | Three.js `WebGLRenderer` | WebGPU only if a later feature needs compute shaders (Phase 6) |
 | Planet ephemeris (P1) | `astronomy-engine` | ~1′ accuracy, ~2 µs per body |
 | Planet ephemeris (P4) | JPL DE440 (1550–2650) / DE441 (−13200…+17191), own Chebyshev evaluator | Pre-processed into per-century chunks |
-| Moons / spacecraft (P4) | JPL SPICE kernels → Chebyshev/Hermite chunks | Offline Python pipeline (`spiceypy`) |
+| Moons (P4) | JPL mean elements, calibrated against Horizons | `tools/build_moons.py` |
 | Asteroids (P2) | MPC `MPCORB.DAT` / JPL SBDB | Kepler solved on the GPU in the vertex shader |
-| Satellites (P3) | CelesTrak GP data (OMM JSON) → SGP4 (`satellite.js`) in Web Workers | Cache the data server-side; never fetch per client |
+| Satellites (P3) | CelesTrak GP data (OMM JSON) → SGP4 (`satellite.js`) in Web Workers | Built into static files by CI; browsers never call CelesTrak |
 | Tests | Vitest | |
-| Offline pipeline | Python: `spiceypy`, `skyfield`, `numpy` | `tools/` directory |
+| Offline pipeline | Python, standard library only | `tools/` directory |
+| Hosting | GitHub Pages, built and refreshed by GitHub Actions | Phase 5 |
 
 ## 3. Phases
 
@@ -73,7 +74,8 @@ rewind, or jump to any date. Target: **60 FPS on a mid-range laptop**.
 - [x] Universal conic propagator (`conicState`): elliptic, parabolic (Barker; 1,763 comets have e = 1) and hyperbolic (523).
       CPU every frame (~1 ms), anti-sunward tails within 5 AU, total-magnitude brightness (M1, K1), picking + search
 - [x] Validated: 2I/Borisov (hyperbolic) within 1e-4 AU of Horizons five weeks after perihelion (`src/math/conic.test.ts`)
-- [ ] Smaller download: quantise elements (u16 angles) + brotli; currently 41.6 MB, fine locally but heavy for the web
+- [x] Smaller download (Phase 5): format SSB2 = f32 a + u16 e, i, Ω, ω, M (16 B/object, was 26): 41.6 → 25.6 MB;
+      names gzipped 39 → 11 MB and only fetched for search / links; chunks load on demand from the size limit
 - **Measured:** about 86–120 FPS with all 1.6M objects on the dev machine (Apple Silicon, Chrome)
 
 **Two-body accuracy (measured against Horizons, catalog epoch JD 2461200.5 = 2026-06-04):**
@@ -103,13 +105,11 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
 - [x] Earth texture (NASA Blue Marble, public domain, `public/textures/`) with sunlit day/night terminator. Earth's
       orientation uses the true pole of date + GAST (validated: subsolar longitude within 0.02°; the low-precision
       IAU Earth model was 0.77° ≈ 85 km off)
-- [x] Full-catalog support: `tools/build_satellites.py` uses Space-Track's full on-orbit GP catalog when
-      `SPACETRACK_USERNAME` / `SPACETRACK_PASSWORD` are set (env or `.env`, see `.env.example`), else CelesTrak.
-      **Not yet run with credentials.** Note: Space-Track's terms restrict redistribution — check before publishing
-- [x] Refresh script `tools/refresh_data.py` (`npm run data:refresh`): satellites every run, comets daily, asteroids
-      weekly. **Not scheduled**; cron / GitHub Actions examples are in its docstring
-- [ ] Scheduled refresh + deploy of the static data
-- [ ] Historical element sets for a curated set (ISS, Hubble, …), within Space-Track licence limits
+- ~~Full catalog via Space-Track~~ **Dropped** (2026-12-18): Space-Track's user agreement restricts redistributing its
+      data, which a public site would do. CelesTrak (~20k objects incl. the big debris clouds) is the public source
+- [x] Refresh script `tools/refresh_data.py` (`npm run data:refresh`) for a local checkout; the deployed site is
+      refreshed by the GitHub Actions workflow instead (Phase 5)
+- [ ] Historical element sets for a curated set (ISS, Hubble, …), e.g. from CelesTrak's public history where available
 - [ ] Orbit trails for many objects at high time rates; WebGPU compute SGP4 if the catalog grows past ~50k
 
 ### Phase 4 — High-precision ephemerides ✅
@@ -128,22 +128,40 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
       (its orbit is decaying). Pluto is shifted from the Pluto–Charon barycentre to its centre
 - [x] Tidally locked moon orientation; moons decluttered (label + orbit hidden) when they overlap their planet on screen
 - [x] Spacecraft (`tools/build_spacecraft.py`): Voyager 1/2, Pioneer 10/11, New Horizons, Cassini, Juno, Parker Solar
-      Probe, JWST, Rosetta from Horizons (daily; 2–6 h for close-pass missions), coverage probed automatically,
-      11.2 MB. **Not shown in the app (removed on request)**; `src/spacecraft/SpacecraftLayer.ts` and the data script remain for later
+      Probe, JWST, Rosetta from Horizons. **Parked** (removed from the app on request): output goes to `data/spacecraft`
+      (not deployed); `src/spacecraft/SpacecraftLayer.ts` is kept but not imported
 - [ ] Use DE441 (−13,200…+17,191) for deep time (3 GB kernel → same re-fit pipeline)
-- [ ] Finer spacecraft sampling around flybys (adaptive steps)
 
-- [x] Textures for the Moon and all major planets: Solar System Scope 2k set (CC BY 4.0, credited in the help box),
-      2048×1024, 77–540 kB each (3.4 MB including Earth)
+- [x] Textures for the Moon and all major planets: Solar System Scope 2k set (CC BY 4.0, credited on screen and in
+      the About dialog), 2048×1024, 77–540 kB each (3.4 MB including Earth)
 
 ### UX (done along the way)
-- [x] One fuzzy "Go to" box (`/`) over planets, moons, spacecraft, comets, asteroids and satellites (max 5 results, typo-tolerant)
+- [x] One fuzzy "Go to" box (`/`) over planets, moons, comets, asteroids and satellites (max 5 results, typo-tolerant)
 - [x] Camera rig: the camera itself is the floating origin; fly-to turns toward the target first, then travels on a
       log-distance curve with the target kept centred; orbiting always keeps the focused body centred (pan disabled)
 - [x] Orbit lines anchored at the body (dense sampling next to it), so they pass exactly through it and don't jitter
 - [x] Clock precision adapts to speed (minutes → hours → date → month → year), no seconds
 
-### Phase 5 — N-body sandbox (optional / fun)
+### Phase 5 — Publish on GitHub Pages
+- [x] Git repository
+- [x] Download size: asteroid format SSB2 (above); text catalogs stored gzipped and un-gzipped in the browser
+      (works whether or not the host sets `Content-Encoding`); spacecraft data no longer deployed; DE440 loads one
+      century at a time (neighbour only near a boundary). Hosted total 124 → 71 MB; a first visit needs ~7 MB
+      before the scene is complete, then asteroids stream (26 MB desktop, 8 MB on phones / ≤ 4 GB devices)
+- [x] Share links: `?t=…&focus=…&rate=…&paused=1&d=…` with stable ids (NORAD ID, asteroid number/designation,
+      comet name); Share button copies the current view (`src/ui/link.ts`)
+- [x] Attribution: credit line + "About & credits" dialog (JPL/NASA data, CelesTrak, CC BY 4.0 textures, MIT libraries)
+- [x] GitHub Actions: build all data from source, test, build, deploy to Pages — on push, Mon + Thu, and on demand.
+      Free for a public repository
+- [ ] Create the GitHub repository, push, enable Pages (Settings → Pages → Source: GitHub Actions)
+- [ ] Choose a licence for the code (LICENSE file)
+- [ ] Mobile pass: touch gestures, small-screen layout (panels collapse), check frame rate on a phone
+- [ ] Loading indicator; friendly message when WebGL is unavailable
+- [ ] Faster asteroid links: resolving a faint numbered asteroid scans name tables brightest-first (up to 11 MB);
+      a small number → index table would make it instant
+- [ ] Optional: FPS counter toggle
+
+### Phase 6 — N-body sandbox (optional / fun)
 - [ ] REBOUND (WHFast / IAS15) compiled to WASM, ~10 massive bodies
 - [ ] Test particles (asteroids) integrated in a WebGPU compute shader, O(N·M)
 - [ ] "What if" scenarios: change masses, add a rogue star, remove Jupiter
@@ -151,7 +169,7 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
 ### Later / ideas
 - Atmospheres, ring shading/shadows, eclipses, textures for major moons
 - Real star catalog (HYG / Gaia bright stars) instead of random stars
-- Deep links (`?t=1969-07-20T20:17Z&focus=moon`), bookmarks, guided tours
+- Bookmarks, guided tours (built on share links)
 - Move rendering to WebGPU
 
 ## 4. Performance budget (16.6 ms frame)
@@ -166,6 +184,7 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
 ## 5. Risks and open questions
 - **float32 precision**: handled with the floating origin. Points propagated on the GPU need a hi/lo split (Phase 2).
 - **Asteroid accuracy far from epoch**: two-body drift of degrees per century. That's acceptable visually; offline-integrated Chebyshev fits are an option for a curated subset.
-- **Satellite history licensing**: check Space-Track's redistribution terms before shipping archives.
-- **Download size**: aim for < 5 MB for first render. Everything else streams in progressively.
-- **Data refresh**: CelesTrak rate limits require a cache or proxy (Phase 3 needs a tiny backend or a scheduled static build).
+- **Satellite data freshness**: element sets age by days; the scheduled workflow rebuilds twice a week. GitHub pauses
+  schedules after 60 days without commits — re-enable from the Actions tab.
+- **Download size**: first render ≈ 7 MB (target was < 5 MB; textures are the biggest part). Everything else streams.
+- **Upstream outages**: if SBDB, CelesTrak, NAIF or Horizons is down, the workflow fails and the previous deploy stays up.

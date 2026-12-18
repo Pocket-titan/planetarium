@@ -26,7 +26,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw" / "horizons"
-OUT = ROOT / "public" / "data" / "spacecraft"
+# Not under public/: spacecraft are not shown in the app (yet), so the data is not deployed.
+OUT = ROOT / "data" / "spacecraft"
 API = "https://ssd.jpl.nasa.gov/api/horizons.api"
 J2000 = 2451545.0
 MAX_STEPS_PER_REQUEST = 20000
