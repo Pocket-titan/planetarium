@@ -63,12 +63,18 @@ export class ChebyshevEphemeris {
   }
 
   /**
+   * While true, only forced requests load chunks: set during a time seek, so sweeping across
+   * centuries doesn't download every chunk on the way (VSOP87 covers the sweep).
+   */
+  holdRequests = false;
+
+  /**
    * Start loading the chunk for `tdb` (no-op if loaded or loading), plus a neighbour once `tdb`
    * is within 10% of the chunk's edge, so playback crosses the boundary without falling back.
    * (Each chunk is ~2 MB; loading only what's needed keeps the first visit light.)
    */
-  request(tdb: number): void {
-    if (!this.covers(tdb)) return;
+  request(tdb: number, force = false): void {
+    if (!this.covers(tdb) || (this.holdRequests && !force)) return;
     const i = this.chunkIndex(tdb);
     const c = this.manifest!.chunks[i];
     const f = (tdb - c.t0) / (c.t1 - c.t0);

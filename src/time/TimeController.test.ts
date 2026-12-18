@@ -42,6 +42,25 @@ describe('TimeController', () => {
     expect(t.rateLabel()).toBe('+real time');
   });
 
+  it('glides to a seek target, then plays on from there', () => {
+    const t = new TimeController(range, utcMs(2000, 1, 1));
+    const target = utcMs(1600, 1, 1);
+    t.seek(target);
+    t.tick(1 / 60);
+    expect(t.seeking).toBe(true);
+    expect(t.timeMs).toBeLessThan(utcMs(2000, 1, 1));
+    expect(t.timeMs).toBeGreaterThan(target);
+    let frames = 0;
+    while (t.seeking && frames < 600) {
+      t.tick(1 / 60);
+      frames++;
+    }
+    expect(t.timeMs).toBe(target);
+    expect(frames).toBeLessThan(150); // under 2.5 s to settle, even for 400 years
+    t.tick(1);
+    expect(t.timeMs).toBe(target + DAY_S * 1000);
+  });
+
   it('plays away from the range edge it stopped at', () => {
     const t = new TimeController(range, range.maxMs);
     t.paused = true;

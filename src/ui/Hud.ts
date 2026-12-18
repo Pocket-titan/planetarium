@@ -131,7 +131,7 @@ export class Hud {
       const ms = parseSimTime(input.value);
       input.classList.toggle('invalid', ms === null);
       if (ms !== null) {
-        time.setTime(ms);
+        time.seek(ms);
         input.blur();
       }
     });
@@ -156,7 +156,7 @@ export class Hud {
     today.style.left = `${frac(Date.now()) * 100}%`;
     ticks.append(today);
 
-    const seek = () => time.setTime(minMs + Number(this.scrub.value) * (maxMs - minMs));
+    const seek = () => time.seek(minMs + Number(this.scrub.value) * (maxMs - minMs));
     this.scrub.addEventListener('pointerdown', () => (this.scrubbing = true));
     this.scrub.addEventListener('input', seek);
     const done = () => (this.scrubbing = false);
@@ -180,14 +180,14 @@ export class Hud {
       this.pauseBtn.title = t.paused ? 'Play (Space)' : 'Pause (Space)';
     }
     if (!this.scrubbing) {
-      const f = String((t.timeMs - t.range.minMs) / (t.range.maxMs - t.range.minMs));
+      const f = String(((t.targetMs ?? t.timeMs) - t.range.minMs) / (t.range.maxMs - t.range.minMs));
       if (this.scrub.value !== f) this.scrub.value = f;
     }
 
     let warn = '';
     if (t.hitLimit || t.timeMs <= t.range.minMs || t.timeMs >= t.range.maxMs) warn = 'Reached the edge of the supported range (1550–2650)';
-    const [source, note] = this.ephemerisNote(t.timeMs);
-    if (!warn) warn = note;
+    const [source, note] = this.ephemerisNote(t.targetMs ?? t.timeMs);
+    if (!warn && !t.seeking) warn = note;
     const rateText = `${t.paused ? `Paused (${t.rateLabel()})` : t.rateLabel()} · ${source}`;
     if (this.rateEl.textContent !== rateText) this.rateEl.textContent = rateText;
     if (this.warnEl.textContent !== warn) this.warnEl.textContent = warn;

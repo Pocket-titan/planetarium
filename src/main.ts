@@ -27,7 +27,7 @@ import { AsteroidLayer, type AsteroidInfo } from './smallbodies/AsteroidLayer';
 import { CLASS_CODES, CLASS_NAMES, groupOfClass } from './smallbodies/classes';
 import { COMET_CLASS_NAMES, COMET_COLOR, CometLayer } from './smallbodies/CometLayer';
 import { SelectionView, type PathFiller } from './smallbodies/SelectionView';
-import { jdTdb } from './ephemeris/timescales';
+import { jdTdb, tdbSecondsPastJ2000 } from './ephemeris/timescales';
 import { formatSimTime, parseSimTime, TimeController, utcMs } from './time/TimeController';
 import { AsteroidPanel } from './ui/AsteroidPanel';
 import { formatDistance, formatPeriod, Hud, type PanelData } from './ui/Hud';
@@ -536,6 +536,8 @@ function frame(): void {
   const dt = Math.min(timer.getDelta(), 0.1);
   time.tick(dt);
   const t = time.timeMs;
+  deEphemeris.holdRequests = time.seeking;
+  if (time.targetMs !== null) deEphemeris.request(tdbSecondsPastJ2000(time.targetMs), true);
 
   // 1. Ephemeris: float64 heliocentric states for every body at time t.
   for (const [id, b] of runtime) {

@@ -38,6 +38,10 @@ export class TimeController {
   direction: 1 | -1 = 1;
   /** Set when the last tick hit the edge of the supported range. */
   hitLimit = false;
+  /** Where a smooth seek is heading (null when not seeking). */
+  targetMs: number | null = null;
+  /** Current seek speed, simulated ms per real second. */
+  private seekVel = 0;
 
   constructor(
     readonly range: TimeRange,
@@ -46,9 +50,14 @@ export class TimeController {
     this.timeMs = clamp(startMs, range.minMs, range.maxMs);
   }
 
-  /** Effective rate in simulated seconds per real second (signed, 0 when paused). */
+  /** Effective rate in simulated seconds per real second (signed, 0 when paused; the glide speed while seeking). */
   get rate(): number {
+    if (this.targetMs !== null) return this.seekVel / 1000;
     return this.paused ? 0 : this.velocity;
+  }
+
+  get seeking(): boolean {
+    return this.targetMs !== null;
   }
 
   /** The set (signed) rate, whether or not time is paused. */
@@ -57,6 +66,10 @@ export class TimeController {
   }
 
   tick(realDtSeconds: number): void {
+    if (this.targetMs !== null) {
+      this.glide(realDtSeconds);
+      return;
+    }
     const next = this.timeMs + this.rate * realDtSeconds * 1000;
     const clamped = clamp(next, this.range.minMs, this.range.maxMs);
     this.hitLimit = clamped !== next;
@@ -92,13 +105,40 @@ export class TimeController {
     return direction === 1 ? this.timeMs >= this.range.maxMs : this.timeMs <= this.range.minMs;
   }
 
+  /** Jump to a time instantly. */
   setTime(ms: number): void {
     this.timeMs = clamp(ms, this.range.minMs, this.range.maxMs);
+    this.targetMs = null;
+    this.seekVel = 0;
   }
 
-  /** Jump to the present and play forward in real time. */
+  /**
+   * Glide to a time: the clock sweeps there in well under a second whatever the distance, so the
+   * scene visibly moves through the intervening time. Calling again mid-way (e.g. while dragging
+   * the timeline) retargets without a jolt. Playback resumes from the target.
+   */
+  seek(ms: number): void {
+    this.targetMs = clamp(ms, this.range.minMs, this.range.maxMs);
+    this.hitLimit = false;
+  }
+
+  /** Critically damped spring towards targetMs (as Unity's SmoothDamp). */
+  private glide(dt: number): void {
+    const target = this.targetMs!;
+    const omega = 2 / SEEK_SMOOTH_TIME;
+    const x = omega * dt;
+    const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    const change = this.timeMs - target;
+    const temp = (this.seekVel + omega * change) * dt;
+    this.seekVel = (this.seekVel - omega * temp) * decay;
+    this.timeMs = target + (change + temp) * decay;
+    // Done once the remainder is too small to see at the speed it's going.
+    if (Math.abs(this.timeMs - target) < 60_000 + Math.abs(this.seekVel) * 0.02) this.setTime(target);
+  }
+
+  /** Go to the present and play forward in real time. */
   now(): void {
-    this.setTime(Date.now());
+    this.seek(Date.now());
     this.presetIndex = 0;
     this.direction = 1;
     this.paused = false;
@@ -110,6 +150,9 @@ export class TimeController {
     return `${sign}${RATE_PRESETS[this.presetIndex].label}`;
   }
 }
+
+/** Smoothing time of a seek, in real seconds (it settles in roughly 4× this). */
+const SEEK_SMOOTH_TIME = 0.18;
 
 /** Milliseconds since the Unix epoch for a UTC calendar date; supports negative years. */
 export function utcMs(year: number, month = 1, day = 1, hour = 0, minute = 0, second = 0): number {
