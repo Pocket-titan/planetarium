@@ -54,7 +54,7 @@ ECLIPTIC_POLE = (270.0, 90 - bm.EPS / bm.D)  # J2000 ecliptic pole in RA/Dec: it
 def fetch_phys(refresh: bool) -> str:
     if RAW_PHYS.exists() and not refresh:
         return RAW_PHYS.read_text(encoding="utf-8")
-    req = urllib.request.Request(PHYS_URL, headers={"User-Agent": "solar-system-sim-data-pipeline/0.1"})
+    req = urllib.request.Request(PHYS_URL, headers={"User-Agent": "planetarium-data-pipeline/0.1"})
     with urllib.request.urlopen(req, timeout=120) as resp:
         text = resp.read().decode("utf-8")
     RAW_PHYS.parent.mkdir(parents=True, exist_ok=True)

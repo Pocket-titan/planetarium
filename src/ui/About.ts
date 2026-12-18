@@ -15,7 +15,7 @@ export class AboutDialog {
     this.dialog.className = 'about';
     this.dialog.innerHTML = `
       <form method="dialog"><button class="about-close" title="Close (Esc)">✕</button></form>
-      <h2>Solar System</h2>
+      <h2>planetarium</h2>
       <p>
         A real-time 3-D model of the solar system: planets, all ~460 known moons, 1.6 million asteroids, 4,000 comets
         and ~20,000 artificial satellites, at any date between 1550 and 2650.

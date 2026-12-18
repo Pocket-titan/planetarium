@@ -50,7 +50,7 @@ OUT_DIR = ROOT / "public" / "data" / "asteroids"
 API = "https://ssd-api.jpl.nasa.gov/sbdb_query.api"
 FIELDS = ["full_name", "a", "e", "i", "om", "w", "ma", "epoch", "H", "class", "neo", "pha", "diameter"]
 PAGE_SIZE = 100_000
-USER_AGENT = "solar-system-sim-data-pipeline/0.1"
+USER_AGENT = "planetarium-data-pipeline/0.1"
 
 # Gaussian gravitational constant in degrees/day: n = K_DEG / a^1.5 for a massless body.
 K_DEG = math.degrees(0.01720209895)

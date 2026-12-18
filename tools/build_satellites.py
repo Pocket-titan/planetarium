@@ -35,7 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = ROOT / "data" / "raw" / "celestrak"
 OUT_DIR = ROOT / "public" / "data" / "satellites"
-USER_AGENT = "solar-system-sim-data-pipeline/0.1"
+USER_AGENT = "planetarium-data-pipeline/0.1"
 MAX_AGE_S = 2 * 3600
 
 GP_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP={group}&FORMAT=json"

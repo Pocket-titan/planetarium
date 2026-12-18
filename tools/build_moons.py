@@ -53,7 +53,7 @@ def horizons_state(naif: int, jd: float = 2451545.0, planet_index: int | None = 
     params = {"format": "text", "COMMAND": f"'{naif}'", "EPHEM_TYPE": "VECTORS", "CENTER": f"'500@{planet}'",
               "START_TIME": f"'JD{jd}'", "STOP_TIME": f"'JD{jd + 0.01}'", "STEP_SIZE": "'1 d'", "REF_PLANE": "ECLIPTIC",
               "REF_SYSTEM": "J2000", "OUT_UNITS": "KM-S", "VEC_TABLE": "2", "TIME_TYPE": "TDB"}
-    req = urllib.request.Request(f"{HORIZONS}?{urllib.parse.urlencode(params)}", headers={"User-Agent": "solar-system-sim-data-pipeline/0.1"})
+    req = urllib.request.Request(f"{HORIZONS}?{urllib.parse.urlencode(params)}", headers={"User-Agent": "planetarium-data-pipeline/0.1"})
     text = urllib.request.urlopen(req, timeout=120).read().decode()
     block = text.split("$$SOE")[1].split("$$EOE")[0]
     return [float(x) for x in re.findall(r"=\s*(-?\d\.\d+E[+-]\d+)", block)][:6]
@@ -108,7 +108,7 @@ def epoch_elements(state: list[float], pole: tuple[float, float], mu: float) -> 
 def fetch(refresh: bool) -> str:
     if RAW.exists() and not refresh:
         return RAW.read_text(encoding="utf-8")
-    req = urllib.request.Request(URL, headers={"User-Agent": "solar-system-sim-data-pipeline/0.1"})
+    req = urllib.request.Request(URL, headers={"User-Agent": "planetarium-data-pipeline/0.1"})
     with urllib.request.urlopen(req, timeout=120) as resp:
         text = resp.read().decode("utf-8")
     RAW.parent.mkdir(parents=True, exist_ok=True)

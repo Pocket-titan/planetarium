@@ -33,7 +33,7 @@ def fetch(refresh: bool) -> list[list]:
         with gzip.open(RAW, "rt", encoding="utf-8") as f:
             return json.load(f)["data"]
     params = {"fields": ",".join(FIELDS), "sb-kind": "c", "full-prec": "1"}
-    req = urllib.request.Request(f"{API}?{urllib.parse.urlencode(params)}", headers={"User-Agent": "solar-system-sim-data-pipeline/0.1"})
+    req = urllib.request.Request(f"{API}?{urllib.parse.urlencode(params)}", headers={"User-Agent": "planetarium-data-pipeline/0.1"})
     with urllib.request.urlopen(req, timeout=300) as resp:
         payload = json.loads(resp.read())
     if payload.get("fields") != FIELDS:

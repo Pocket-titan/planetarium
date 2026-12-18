@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "public" / "data" / "summaries.json.gz"
 MINOR = ROOT / "public" / "data" / "moons" / "minor.json.gz"
 API = "https://en.wikipedia.org/w/api.php"
-UA = {"User-Agent": "solar-system-sim-data-pipeline/0.1"}
+UA = {"User-Agent": "planetarium-data-pipeline/0.1"}
 MAX_CHARS = 210
 
 # App body id → Wikipedia title (as in src/ui/links.ts).

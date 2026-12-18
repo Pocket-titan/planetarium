@@ -157,7 +157,7 @@ Improvement path: refresh the catalog regularly (new epoch), and for a curated s
 - [x] Attribution: credit line + "About & credits" dialog (JPL/NASA data, CelesTrak, CC BY 4.0 textures, MIT libraries)
 - [x] GitHub Actions: build all data from source, test, build, deploy to Pages — on push, Mon + Thu, and on demand.
       Free for a public repository
-- [x] Create the GitHub repository, push, enable Pages — https://pocket-titan.github.io/solar-system/
+- [x] Create the GitHub repository, push, enable Pages — https://pocket-titan.github.io/planetarium/ (renamed from solar-system, 2026-12-19)
 - [x] UI clean-up: IBM Plex Sans (self-hosted), no small caps; no Share / Views / reverse buttons — « » walk a signed
       rate ladder (slowing past real time reverses), play/pause keeps the rate; timeline scrubber over 1550–2650,
       which is now the whole supported range; comet tails follow the orbit just travelled

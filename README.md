@@ -1,4 +1,4 @@
-# Solar System
+# planetarium
 
 Browser-based 3-D solar system with free time control. See [PLAN.md](PLAN.md) for the roadmap.
 

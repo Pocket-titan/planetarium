@@ -14,7 +14,7 @@ Usage:
   python3 tools/refresh_data.py --all      # force everything (still honours the 2 h download caches)
 
 Example cron entry (every 6 hours, repo path adjusted):
-  0 */6 * * *  cd /path/to/solar-system && /usr/bin/python3 tools/refresh_data.py >> data/refresh.log 2>&1
+  0 */6 * * *  cd /path/to/planetarium && /usr/bin/python3 tools/refresh_data.py >> data/refresh.log 2>&1
 
 Exit code is non-zero if any step failed; earlier outputs are left in place on failure.
 """

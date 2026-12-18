@@ -55,7 +55,7 @@ def horizons(command: int, start: str, stop: str, step: str) -> str:
         "START_TIME": f"'{start}'", "STOP_TIME": f"'{stop}'", "STEP_SIZE": f"'{step}'", "REF_PLANE": "ECLIPTIC",
         "REF_SYSTEM": "J2000", "OUT_UNITS": "KM-S", "VEC_TABLE": "2", "TIME_TYPE": "TDB", "CSV_FORMAT": "YES",
     }
-    req = urllib.request.Request(f"{API}?{urllib.parse.urlencode(params)}", headers={"User-Agent": "solar-system-sim-data-pipeline/0.1"})
+    req = urllib.request.Request(f"{API}?{urllib.parse.urlencode(params)}", headers={"User-Agent": "planetarium-data-pipeline/0.1"})
     for attempt in range(3):
         try:
             return urllib.request.urlopen(req, timeout=300).read().decode("utf-8", "replace")
