@@ -960,7 +960,9 @@ function smallPanelData(key: SmallKey): PanelData {
       note =
         time.timeMs < Date.parse(`${rec.launch ?? '0000-01-01'}T00:00:00Z`) || (rec.decay && time.timeMs > Date.parse(`${rec.decay}T00:00:00Z`))
           ? 'Not in orbit at this time (before launch or after decay).'
-          : `No reliable position: the nearest element set is ${Math.round(Math.abs(ageDays)).toLocaleString('en-US')} days from this time, too far for this orbit (SGP4 would put it on a wildly wrong orbit).`;
+          : 'No plausible position from these elements at this time.';
+    else if (Math.abs(ageDays) > satellites.windowDays(index))
+      note = `Approximate: the nearest element set is ${Math.round(Math.abs(ageDays)).toLocaleString('en-US')} days from this time, so the satellite is shown on that orbit without atmospheric drag (right altitude and orbital plane, but not its real position along the orbit).`;
     else if (Math.abs(ageDays) > 14)
       note = `Elements are ${Math.round(Math.abs(ageDays)).toLocaleString('en-US')} days from this time; SGP4 error grows by roughly 1–3 km per day (more for low orbits).`;
     return { title: rec.OBJECT_NAME, link: satelliteLink(rec.NORAD_CAT_ID), subtitle: cat.name, color: cat.color, rows, note, ...common };

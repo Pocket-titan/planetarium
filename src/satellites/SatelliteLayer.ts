@@ -12,9 +12,10 @@ import {
   Vector3,
   Vector4,
 } from 'three';
-import { json2satrec, sgp4, type OMMJsonObject, type SatRec } from 'satellite.js';
+import type { OMMJsonObject, SatRec } from 'satellite.js';
+import { buildSatrec, propagateSafe, windowDaysOf } from './propagate';
 import { SAT_CATEGORIES, SAT_CATEGORY_INDEX, type SatCategoryId } from './categories';
-import { SatelliteHistory, validityDays, weekOf } from './history';
+import { SatelliteHistory, weekOf } from './history';
 import { HIDDEN, type WorkerRequest, type WorkerResponse } from './protocol';
 import { fetchJson } from '../util/fetchData';
 
@@ -102,7 +103,9 @@ export class SatelliteLayer {
     uCatColor: { value: Array.from({ length: 16 }, () => new Vector4(1, 1, 1, 1)) },
     uPointScale: { value: 1 },
   };
-  private readonly satrecCache = new Map<number, SatRec | null>();
+  private readonly satrecCache = new Map<number, { omm: OMMJsonObject; rec: SatRec | null; free?: SatRec | null } | null>();
+  private launchJd = new Float64Array(0);
+  private decayJd = new Float64Array(0);
   /** Historical element sets (weekly snapshots), used far from the catalog's own epoch. */
   private readonly history: SatelliteHistory;
   private indexOfNorad = new Map<number, number>();
@@ -173,6 +176,8 @@ export class SatelliteLayer {
 
     const launchJd = new Float64Array(objs.map((o) => (o.launch ? Date.parse(`${o.launch}T00:00:00Z`) / 86_400_000 + UNIX_EPOCH_JD : -Infinity)));
     const decayJd = new Float64Array(objs.map((o) => (o.decay ? Date.parse(`${o.decay}T00:00:00Z`) / 86_400_000 + UNIX_EPOCH_JD : Infinity)));
+    this.launchJd = launchJd;
+    this.decayJd = decayJd;
 
     const nWorkers = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
     const per = Math.ceil(n / nWorkers);
@@ -300,29 +305,35 @@ export class SatelliteLayer {
     return this.catalog?.objects[index] ?? null;
   }
 
+  private satrecEntry(index: number) {
+    let entry = this.satrecCache.get(index);
+    if (entry === undefined) {
+      const o = this.overrides?.get(index) ?? this.record(index);
+      entry = o ? { omm: o, rec: buildSatrec(o) } : null;
+      this.satrecCache.set(index, entry);
+    }
+    return entry;
+  }
+
+  /** Days from the current element epoch within which SGP4 is trusted as published. */
+  windowDays(index: number): number {
+    const rec = this.satrecEntry(index)?.rec;
+    return rec ? windowDaysOf(rec) : Infinity;
+  }
+
   /**
    * Exact SGP4 state on the main thread (for the selected object): Earth-centred J2000
-   * ecliptic, km and km/s. Returns false if the object isn't in orbit at that time.
+   * ecliptic, km and km/s. Returns false before launch, after decay or if SGP4 gives no plausible
+   * position. Beyond the validity window the drag-free orbit is used, as in the worker.
    */
   stateOf(index: number, timeMs: number, pos: Vector3, vel: Vector3, rot = temeToEcliptic(timeMs)): boolean {
-    let rec = this.satrecCache.get(index);
-    if (rec === undefined) {
-      const o = this.overrides?.get(index) ?? this.record(index);
-      try {
-        rec = o ? json2satrec(o) : null;
-      } catch {
-        rec = null;
-      }
-      this.satrecCache.set(index, rec);
-    }
-    if (!rec) return false;
-    // Same trust rules as the worker: no position from stale elements or on an implausible orbit.
+    const entry = this.satrecEntry(index);
+    if (!entry?.rec) return false;
+    const e = entry;
     const jd = msToJdUtc(timeMs);
-    if (Math.abs(jd - rec.jdsatepoch) > validityDays((rec.no * 1440) / (2 * Math.PI), rec.ecco)) return false;
-    const pv = sgp4(rec, (jd - rec.jdsatepoch) * 1440);
+    if (jd < (this.launchJd[index] ?? -Infinity) || jd > (this.decayJd[index] ?? Infinity)) return false;
+    const pv = propagateSafe(e.rec!, () => (e.free === undefined ? (e.free = buildSatrec(e.omm, true)) : e.free), jd);
     if (!pv) return false;
-    const r = Math.hypot(pv.position.x, pv.position.y, pv.position.z);
-    if (!(r > 6378.135 + 80 && r < rec.a * 6378.135 * (1 + rec.ecco) * 1.25 + 200)) return false;
     applyRot(rot, pv.position, pos);
     applyRot(rot, pv.velocity, vel);
     return true;
