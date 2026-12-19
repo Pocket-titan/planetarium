@@ -134,6 +134,7 @@ button.active { border-color: var(--accent); color: #fff; background: rgba(127, 
 
 
 /* --- Info panel actions -------------------------------------------------------------- */
+.info-symbol { font-size: 1.15em; line-height: 1; font-family: 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols', 'DejaVu Sans', sans-serif; font-weight: 400; color: var(--muted); margin-left: 2px; text-decoration: none; display: inline-block; }
 .info-subtitle { color: var(--muted); font-size: 12px; margin: -4px 0 6px 18px; }
 .info-note { color: #f0b46a; font-size: 11px; margin-top: 8px; line-height: 1.35; }
 .info-actions { display: flex; gap: 6px; margin-top: 10px; }

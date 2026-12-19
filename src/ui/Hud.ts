@@ -40,6 +40,8 @@ export interface PanelData {
   /** Where the title links to for more information (opens in a new tab). */
   link?: { url: string; site: string };
   subtitle?: string;
+  /** Astronomical symbol shown after the name (☉, ♃, …). */
+  symbol?: string;
   color: string;
   rows: [string, string][];
   note?: string;
@@ -310,9 +312,10 @@ const EXTERNAL_ICON =
   '<svg class="ext" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5M14 2 7 9M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5"/></svg>';
 
 function renderPanel(p: PanelData): string {
+  const symbol = p.symbol ? ` <span class="info-symbol" aria-hidden="true">${escapeHtml(p.symbol)}</span>` : '';
   const title = p.link
-    ? `<a href="${escapeHtml(p.link.url)}" target="_blank" rel="noopener" title="More about ${escapeHtml(p.title)} on ${escapeHtml(p.link.site)}">${escapeHtml(p.title)}${EXTERNAL_ICON}</a>`
-    : escapeHtml(p.title);
+    ? `<a href="${escapeHtml(p.link.url)}" target="_blank" rel="noopener" title="More about ${escapeHtml(p.title)} on ${escapeHtml(p.link.site)}">${escapeHtml(p.title)}${symbol}${EXTERNAL_ICON}</a>`
+    : escapeHtml(p.title) + symbol;
   return (
     `<div class="info-title" style="--body-color:${p.color}">${title}</div>` +
     (p.subtitle ? `<div class="info-subtitle">${escapeHtml(p.subtitle)}</div>` : '') +

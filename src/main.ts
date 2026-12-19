@@ -31,6 +31,7 @@ import { MissionCatalog, missionLinks, roleAt, STATUS_LABEL, Trajectory, CENTER_
 import { MISSION_COLOR, MissionView } from './missions/MissionView';
 import { fetchJson } from './util/fetchData';
 import { blocksSight } from './scene/occlusion';
+import { bodyClass, bodySymbol, minorMoonClass } from './ephemeris/classification';
 import { MINOR_MOON_COLOR, MinorMoonLayer } from './smallbodies/MinorMoonLayer';
 import { SelectionView, type PathFiller } from './smallbodies/SelectionView';
 import { jdTdb, tdbSecondsPastJ2000 } from './ephemeris/timescales';
@@ -890,7 +891,7 @@ function bodyPanelData(id: BodyId): PanelData {
     rows.push(['Inclination', `${radToDeg(el.i).toFixed(2)}°`]);
     rows.push(['Period', formatPeriod(el.period)]);
   }
-  return { title: def.name, link: bodyLink(id, def.name), summary: summaries[`body:${id}`], color: def.color, rows, canFocus: false, canClear: false, missions: missionItems(id) };
+  return { title: def.name, symbol: bodySymbol(id), subtitle: bodyClass(id), link: bodyLink(id, def.name), summary: summaries[`body:${id}`], color: def.color, rows, canFocus: false, canClear: false, missions: missionItems(id) };
 }
 
 function smallPanelData(key: SmallKey): PanelData {
@@ -998,7 +999,7 @@ function minorMoonPanelData(index: number, s: SmallState, common: { canFocus: bo
     irregular && years > 15
       ? `Mean orbit fitted at 2025; the Sun perturbs this moon strongly, so ${Math.round(years)} years away its position along the orbit is only approximate.`
       : undefined;
-  return { title: m.name, link: minorMoonLink(m.name), summary: summaries[`moon:${m.naif}`], subtitle: `Moon of ${planet.name}`, color: MINOR_MOON_COLOR, rows, note, ...common };
+  return { title: m.name, link: minorMoonLink(m.name), summary: summaries[`moon:${m.naif}`], subtitle: minorMoonClass(planet.name, irregular, m.orbit.i), color: MINOR_MOON_COLOR, rows, note, ...common };
 }
 
 // --- Missions ------------------------------------------------------------------------------

@@ -9,7 +9,7 @@ import {
   LineBasicMaterial,
   Line,
   Mesh,
-  MeshBasicMaterial,
+  ShaderMaterial,
   MeshStandardMaterial,
   type PerspectiveCamera,
   Matrix4,
@@ -27,6 +27,7 @@ import type { BodyDef } from '../ephemeris/bodies';
 import type { Orientation, State } from '../ephemeris/types';
 import { DEG } from '../math/constants';
 import { osculatingEllipse } from '../math/kepler';
+import { makeSunSurfaceMaterial, SunCorona } from './sunMaterial';
 
 const ORBIT_MAX_POINTS = 1024;
 const _basis = new Matrix4();
@@ -60,6 +61,10 @@ export class BodyView {
   private readonly orbitPositions: Float32Array | null = null;
   private readonly orbitMaterial: LineBasicMaterial | null = null;
 
+  /** The Sun's animated corona (null for every other body). */
+  private readonly corona: SunCorona | null = null;
+  private readonly sunMaterial: ShaderMaterial | null = null;
+
   /** Starts the texture download (set until it has been called). */
   private loadTexture: (() => void) | null = null;
 
@@ -76,8 +81,9 @@ export class BodyView {
     const isSun = def.id === 'sun';
 
     const geometry = new SphereGeometry(def.radiusKm, 96, 48);
+    if (isSun) this.sunMaterial = makeSunSurfaceMaterial();
     const material = isSun
-      ? new MeshBasicMaterial({ color: new Color('#fff4d6') })
+      ? this.sunMaterial!
       : new MeshStandardMaterial({ color: def.texture ? 0xffffff : color, roughness: 1, metalness: 0 });
     if (def.texture && material instanceof MeshStandardMaterial) {
       this.loadTexture = () => {
@@ -100,7 +106,11 @@ export class BodyView {
     this.oriented.add(mesh);
     this.root.add(this.oriented);
 
-    if (isSun) this.root.add(makeGlow(def.radiusKm));
+    if (isSun) {
+      this.root.add(makeGlow(def.radiusKm));
+      this.corona = new SunCorona(def.radiusKm);
+      this.root.add(this.corona.mesh); // in root, not `oriented`: it turns to face the camera
+    }
     if (def.rings) this.oriented.add(makeRings(def.rings.innerKm, def.rings.outerKm, color));
 
     if (def.parent) {
@@ -157,6 +167,11 @@ export class BodyView {
     // Once the sphere is a few pixels wide the marker dot only gets in the way.
     this.dotEl.style.visibility = this.pixelRadius > 3 ? 'hidden' : 'visible';
     if (this.loadTexture && this.pixelRadius > 6) this.loadTexture();
+    if (this.corona && this.sunMaterial) {
+      const t = performance.now() / 1000;
+      this.sunMaterial.uniforms.uTime.value = t;
+      this.corona.update(t, camera);
+    }
   }
 
   setLabelVisible(visible: boolean): void {
