@@ -41,6 +41,8 @@ export interface BodyDef {
   lazyTexture?: boolean;
   /** Shape model: a lat/lon grid of radii (public/shapes), loaded with the texture. */
   shape?: string;
+  /** Multiplies the texture's brightness (both lit and night side). */
+  brightness?: number;
   /** Equatorial ring system, if any. */
   rings?: { innerKm: number; outerKm: number };
 }
@@ -82,6 +84,7 @@ export const BODIES: BodyDef[] = [
     parent: 'sun',
     muKm3s2: GM.sun + GM.earth + GM.moon,
     texture: tex('earth_day'),
+    brightness: 0.62, // linear; ≈ 15% dimmer on screen. The Blue Marble map is bright for a planet seen from space.
   },
   { id: 'moon', name: 'Moon', radiusKm: 1_737.4, color: '#c8c8c8', parent: 'earth', muKm3s2: GM.earth + GM.moon, texture: tex('moon') },
   { id: 'mars', name: 'Mars', radiusKm: 3_389.5, color: '#d0643c', parent: 'sun', muKm3s2: GM.sun + GM.mars, texture: tex('mars') },

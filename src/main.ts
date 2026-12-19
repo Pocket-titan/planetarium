@@ -402,7 +402,7 @@ const hud = new Hud(
     return ['VSOP87', inside ? 'Loading DE440…' : ''];
   },
   {
-    onFocus: (id) => focusOn(id),
+    onFocus: (id) => focusOn(id, undefined, false, true), // the Focus list always flies there, even if already focused
     onFocusShown: () => {
       if (selected) focusOn(selected);
     },

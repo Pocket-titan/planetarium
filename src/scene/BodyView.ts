@@ -104,7 +104,7 @@ export class BodyView {
           tex.colorSpace = SRGBColorSpace;
           tex.anisotropy = 8;
           material.map = tex;
-          material.color.set(0xffffff);
+          material.color.setScalar(def.brightness ?? 1);
           material.needsUpdate = true;
         });
       };

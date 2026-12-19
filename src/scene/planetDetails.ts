@@ -164,7 +164,7 @@ export class PlanetDetails {
     loader.load(`${base}textures/earth_clouds.jpg`, (tex: Texture) => {
       const clouds = new Mesh(
         new SphereGeometry(this.radiusKm * 1.006, 96, 48),
-        new MeshStandardMaterial({ color: 0xffffff, alphaMap: tex, opacity: 0.8, transparent: true, depthWrite: false, roughness: 1, metalness: 0 }),
+        new MeshStandardMaterial({ color: new Color(0.7, 0.7, 0.7), alphaMap: tex, opacity: 0.8, transparent: true, depthWrite: false, roughness: 1, metalness: 0 }),
       );
       clouds.renderOrder = 1;
       this.oriented.add(clouds);

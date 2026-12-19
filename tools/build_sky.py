@@ -99,14 +99,19 @@ def build_milky_way() -> None:
         rgb = np.stack([np.asarray(channels[c].pixels, dtype=np.float32) for c in ("R", "G", "B")], axis=-1)
     rgb = np.nan_to_num(np.maximum(rgb, 0))
     lum = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
-    # Display stretch: scale so the bright core of the galaxy sits near white, then an asinh curve
-    # to lift the faint outer disc without flattening the dust lanes.
-    # The black point (the median sky) removes the faint, grainy all-sky glow between features.
-    black = float(np.percentile(lum, 50))
-    white = float(np.percentile(lum, 99.9))
-    x = np.maximum(rgb - black, 0) / (white - black)
-    out = np.arcsinh(x * 4.0) / np.arcsinh(4.0)
-    img = Image.fromarray((np.clip(out, 0, 1) ** (1 / 1.4) * 255).round().astype(np.uint8), "RGB")
+    # Display stretch, kept gentle (a backdrop, not a poster): a soft toe instead of a hard black
+    # point removes most of the grainy all-sky glow without crushing the dark lanes; the white point
+    # sits above the core so it isn't clipped; a mild asinh curve and slight desaturation keep the
+    # contrast between core, disc and dust lanes moderate.
+    toe = float(np.percentile(lum, 40))
+    white = float(np.percentile(lum, 99.97))
+    l = np.maximum(lum, 1e-12)
+    lt = np.maximum(l - toe, 0) + toe * np.clip(l / toe, 0, 1) ** 3 * 0.25  # soft toe
+    x = rgb * (lt / l)[..., None] / white
+    out = np.arcsinh(x * 12.0) / np.arcsinh(12.0)  # log-like: compresses the core, lifts lanes and disc
+    grey = out @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    out = grey[..., None] + (out - grey[..., None]) * 0.75
+    img = Image.fromarray((np.clip(out, 0, 1) * 255).round().astype(np.uint8), "RGB")
     OUT.mkdir(parents=True, exist_ok=True)
     img.save(OUT / "milkyway.jpg", quality=86, optimize=True, progressive=True)
     print(f"milky way: {img.size[0]}×{img.size[1]}, {(OUT / 'milkyway.jpg').stat().st_size / 1e6:.2f} MB")
