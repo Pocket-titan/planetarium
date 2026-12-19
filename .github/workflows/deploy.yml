@@ -70,6 +70,17 @@ jobs:
           npm run data:comets
           npm run data:satellites
 
+      - name: Satellite history snapshots (store from the sat-history release, if any)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p data/sat_history
+          gh release download sat-history --pattern store.json.gz --dir data/sat_history --clobber \
+            || echo "No history store yet: snapshots from the current element sets only."
+          python3 tools/build_sat_history.py update
+          python3 tools/build_sat_history.py snapshots
+          python3 tools/build_sat_history.py status
+
       - name: Test
         run: |
           npm run test:tools

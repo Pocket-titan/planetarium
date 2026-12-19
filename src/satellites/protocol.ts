@@ -5,6 +5,8 @@ export const HIDDEN = 1e30;
 
 export type WorkerRequest =
   | { type: 'init'; omms: OMMJsonObject[]; launchJd: Float64Array; decayJd: Float64Array }
+  /** Replace element sets (historical snapshot): one entry per object in the worker's slice, null = the catalog's own. */
+  | { type: 'elements'; omms: (OMMJsonObject | null)[] }
   | { type: 'propagate'; id: number; jdUtc: number; rot: number[] };
 
 export type WorkerResponse =

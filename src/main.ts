@@ -930,10 +930,11 @@ function smallPanelData(key: SmallKey): PanelData {
   if (kind === 'sat') {
     const rec = satellites.record(index)!;
     const cat = SAT_CATEGORIES[SAT_CATEGORY_INDEX[rec.cat] ?? 8];
-    const n = (Number(rec.MEAN_MOTION) * 2 * Math.PI) / DAY_S; // rad/s
+    const el = satellites.elements(index)!; // historical set for this week, or the catalog's
+    const n = (el.meanMotion * 2 * Math.PI) / DAY_S; // rad/s
     const a = Math.cbrt(398600.4418 / (n * n));
     const e = Number(rec.ECCENTRICITY);
-    const epochMs = Date.parse(`${rec.EPOCH}Z`);
+    const epochMs = Date.parse(el.epoch.endsWith('Z') ? el.epoch : `${el.epoch}Z`);
     const ageDays = (time.timeMs - epochMs) / 86_400_000;
     const rows: [string, string][] = [
       ['NORAD ID', String(rec.NORAD_CAT_ID)],
@@ -948,10 +949,14 @@ function smallPanelData(key: SmallKey): PanelData {
     rows.push(['Orbit (around Earth)', '']);
     rows.push(['Perigee / apogee', `${Math.round(a * (1 - e) - EARTH_RADIUS_KM).toLocaleString('en-US')} / ${Math.round(a * (1 + e) - EARTH_RADIUS_KM).toLocaleString('en-US')} km`]);
     rows.push(['Inclination', `${Number(rec.INCLINATION).toFixed(2)}°`]);
-    rows.push(['Period', `${(1440 / Number(rec.MEAN_MOTION)).toFixed(1)} min`]);
-    rows.push(['Element epoch', `${rec.EPOCH.slice(0, 16).replace('T', ' ')} UTC`]);
+    rows.push(['Period', `${(1440 / el.meanMotion).toFixed(1)} min`]);
+    rows.push([el.historical ? 'Element epoch (history)' : 'Element epoch', `${new Date(epochMs).toISOString().slice(0, 16).replace('T', ' ')} UTC`]);
     let note: string | undefined;
-    if (!s.ok) note = 'Not in orbit at this time (before launch, after decay, or SGP4 cannot propagate this far).';
+    if (!s.ok)
+      note =
+        time.timeMs < Date.parse(`${rec.launch ?? '0000-01-01'}T00:00:00Z`) || (rec.decay && time.timeMs > Date.parse(`${rec.decay}T00:00:00Z`))
+          ? 'Not in orbit at this time (before launch or after decay).'
+          : `No reliable position: the nearest element set is ${Math.round(Math.abs(ageDays)).toLocaleString('en-US')} days from this time, too far for this orbit (SGP4 would put it on a wildly wrong orbit).`;
     else if (Math.abs(ageDays) > 14)
       note = `Elements are ${Math.round(Math.abs(ageDays)).toLocaleString('en-US')} days from this time; SGP4 error grows by roughly 1–3 km per day (more for low orbits).`;
     return { title: rec.OBJECT_NAME, link: satelliteLink(rec.NORAD_CAT_ID), subtitle: cat.name, color: cat.color, rows, note, ...common };

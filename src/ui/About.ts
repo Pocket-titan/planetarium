@@ -41,8 +41,9 @@ export class AboutDialog {
           Two-body orbits: accurate to ~0.0001 AU near the catalog epoch, drifting over years.</li>
         <li>Artificial satellites: orbital elements and catalog data courtesy of
           ${a('https://celestrak.org', 'CelesTrak')}, propagated with SGP4
-          (${a('https://github.com/shashwatak/satellite-js', 'satellite.js')}). Element sets are only
-          meaningful within weeks of their epoch.</li>
+          (${a('https://github.com/shashwatak/satellite-js', 'satellite.js')}). Historical element sets
+          (one per week): ${a('https://www.space-track.org', 'Space-Track.org')}, courtesy of USSPACECOM. A satellite
+          without an element set close enough in time to trust (~30 days in low orbit) is not drawn.</li>
       </ul>
 
       <h3>Textures</h3>

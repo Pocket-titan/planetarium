@@ -16,7 +16,7 @@ export class LayersPanel {
       <button class="layers-toggle" aria-expanded="true">Layers</button>
       <div class="layers-content">
         <div class="tab-row"></div>
-        <div class="credits-line">Data: NASA/JPL, CelesTrak · Textures: NASA, Solar System Scope (CC BY 4.0) · Stars: ESA Hipparcos ·
+        <div class="credits-line">Data: NASA/JPL, CelesTrak, Space-Track.org · Textures: NASA, Solar System Scope (CC BY 4.0) · Stars: ESA Hipparcos ·
           <button class="link-button about-open">About &amp; credits</button></div>
       </div>`;
     this.content = this.el.querySelector('.layers-content')!;

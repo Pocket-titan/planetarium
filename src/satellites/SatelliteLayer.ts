@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { json2satrec, sgp4, type OMMJsonObject, type SatRec } from 'satellite.js';
 import { SAT_CATEGORIES, SAT_CATEGORY_INDEX, type SatCategoryId } from './categories';
+import { SatelliteHistory, validityDays, weekOf } from './history';
 import { HIDDEN, type WorkerRequest, type WorkerResponse } from './protocol';
 import { fetchJson } from '../util/fetchData';
 
@@ -102,6 +103,15 @@ export class SatelliteLayer {
     uPointScale: { value: 1 },
   };
   private readonly satrecCache = new Map<number, SatRec | null>();
+  /** Historical element sets (weekly snapshots), used far from the catalog's own epoch. */
+  private readonly history: SatelliteHistory;
+  private indexOfNorad = new Map<number, number>();
+  private catalogEpochJd = NaN;
+  /** Week whose element sets are in use (null: the catalog's own), and its sets by catalog index. */
+  private activeWeek: number | null = null;
+  private overrides: Map<number, OMMJsonObject> | null = null;
+  private wantedWeek: number | null = null;
+  private wantedSince = 0;
   private readonly tmp = new Vector3();
   private readonly tmp2 = new Vector3();
 
@@ -109,6 +119,7 @@ export class SatelliteLayer {
     private readonly url: string,
     pixelRatio: number,
   ) {
+    this.history = new SatelliteHistory(url.replace(/[^/]*$/, 'history/'));
     this.uniforms.uPointScale.value = pixelRatio;
     this.refreshColors();
   }
@@ -132,6 +143,9 @@ export class SatelliteLayer {
     }
     const objs = this.catalog.objects;
     const n = objs.length;
+    this.indexOfNorad = new Map(objs.map((o, i) => [Number(o.NORAD_CAT_ID), i]));
+    if (this.catalog.medianEpoch) this.catalogEpochJd = msToJdUtc(Date.parse(`${this.catalog.medianEpoch}Z`));
+    void this.history.load();
 
     const geometry = new BufferGeometry();
     const pos = new Float32Array(n * 3).fill(HIDDEN);
@@ -205,9 +219,54 @@ export class SatelliteLayer {
   update(timeMs: number, earthMinusOrigin: Vector3): void {
     if (!this.points || !this.group.visible) return;
     this.points.position.copy(earthMinusOrigin);
+    if (this.ready) this.chooseElements(timeMs);
     if (this.ready && this.pending === 0) this.request(timeMs);
     const dtS = this.computedMs === null ? 0 : (timeMs - this.computedMs) / 1000;
     this.uniforms.uExtrapS.value = Math.abs(dtS) <= MAX_EXTRAPOLATION_S ? dtS : 0;
+  }
+
+  /**
+   * Near the catalog's epoch its own element sets are best; further away, the historical snapshot
+   * for the displayed week (fetched once the time has settled on it for a moment, so scrubbing
+   * through years doesn't download every week on the way).
+   */
+  private chooseElements(timeMs: number): void {
+    const jd = msToJdUtc(timeMs);
+    const m = this.history.manifest;
+    let want: number | null = null;
+    if (m && !(Math.abs(jd - this.catalogEpochJd) <= 3.5)) {
+      const w = weekOf(jd, m.j0);
+      if (this.history.has(w)) want = w;
+    }
+    if (want === this.activeWeek) return;
+    const snap = want === null ? null : this.history.cached(want);
+    if (want === null || snap) {
+      this.applyElements(want, snap);
+      return;
+    }
+    const now = performance.now();
+    if (want !== this.wantedWeek) {
+      this.wantedWeek = want;
+      this.wantedSince = now;
+    } else if (now - this.wantedSince > 150) void this.history.fetch(want, this.indexOfNorad);
+  }
+
+  private applyElements(week: number | null, snap: Map<number, OMMJsonObject> | null): void {
+    this.activeWeek = week;
+    this.overrides = snap;
+    this.satrecCache.clear();
+    for (const w of this.workers) {
+      const omms = Array.from({ length: w.count }, (_, i) => snap?.get(w.start + i) ?? null);
+      w.worker.postMessage({ type: 'elements', omms } satisfies WorkerRequest);
+    }
+  }
+
+  /** The element set in use for an object: its historical one for the displayed week, else the catalog's. */
+  elements(index: number): { epoch: string; meanMotion: number; historical: boolean } | null {
+    const h = this.overrides?.get(index);
+    if (h) return { epoch: String(h.EPOCH), meanMotion: Number(h.MEAN_MOTION), historical: true };
+    const o = this.record(index);
+    return o ? { epoch: o.EPOCH, meanMotion: Number(o.MEAN_MOTION), historical: false } : null;
   }
 
   private request(timeMs: number): void {
@@ -248,7 +307,7 @@ export class SatelliteLayer {
   stateOf(index: number, timeMs: number, pos: Vector3, vel: Vector3, rot = temeToEcliptic(timeMs)): boolean {
     let rec = this.satrecCache.get(index);
     if (rec === undefined) {
-      const o = this.record(index);
+      const o = this.overrides?.get(index) ?? this.record(index);
       try {
         rec = o ? json2satrec(o) : null;
       } catch {
@@ -257,8 +316,13 @@ export class SatelliteLayer {
       this.satrecCache.set(index, rec);
     }
     if (!rec) return false;
-    const pv = sgp4(rec, (msToJdUtc(timeMs) - rec.jdsatepoch) * 1440);
+    // Same trust rules as the worker: no position from stale elements or on an implausible orbit.
+    const jd = msToJdUtc(timeMs);
+    if (Math.abs(jd - rec.jdsatepoch) > validityDays((rec.no * 1440) / (2 * Math.PI), rec.ecco)) return false;
+    const pv = sgp4(rec, (jd - rec.jdsatepoch) * 1440);
     if (!pv) return false;
+    const r = Math.hypot(pv.position.x, pv.position.y, pv.position.z);
+    if (!(r > 6378.135 + 80 && r < rec.a * 6378.135 * (1 + rec.ecco) * 1.25 + 200)) return false;
     applyRot(rot, pv.position, pos);
     applyRot(rot, pv.velocity, vel);
     return true;
@@ -266,8 +330,8 @@ export class SatelliteLayer {
 
   /** Orbital period in minutes from the mean motion (rev/day). */
   periodMinutes(index: number): number {
-    const o = this.record(index);
-    return o ? 1440 / Number(o.MEAN_MOTION) : 90;
+    const e = this.elements(index);
+    return e ? 1440 / e.meanMotion : 90;
   }
 
   /** Screen-space pick among drawn satellites: nearest within `radiusPx`. */

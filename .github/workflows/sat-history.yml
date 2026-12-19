@@ -1,0 +1,78 @@
+# Satellite element history from Space-Track.org (see tools/build_sat_history.py).
+#
+# Keeps a store of thinned historical element sets as an asset of the "sat-history" release
+# (created on the first run; it is a data store, not a software release). Each run:
+#   1. merges the live site's current catalog into the store (no Space-Track request), and
+#   2. fetches up to 200 not-yet-fetched weekly windows from Space-Track GP_HISTORY (newest first,
+#      one request every 3 s: under Space-Track's 30/minute and 300/hour limits), then
+#   3. uploads the store if it changed.
+# The first full backfill takes about 6 hourly runs; afterwards runs only add the new catalog.
+# When the backfill completes, a deploy is started so the site gets the snapshots.
+#
+# Needs the repository secrets SPACETRACK_IDENTITY and SPACETRACK_PASSWORD (a Space-Track.org
+# account). Without them, step 2 is skipped.
+name: Satellite history
+
+on:
+  schedule:
+    - cron: '41 * * * *' # hourly
+  workflow_dispatch:
+    inputs:
+      max_requests:
+        description: Space-Track requests this run (max 250; Space-Track allows 300/hour)
+        default: '200'
+
+permissions:
+  contents: write # the release asset holding the store
+  actions: write # start a deploy when the backfill completes
+
+concurrency:
+  group: sat-history
+  cancel-in-progress: false
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CATALOG_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/satellites/catalog.json.gz
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Fetch the store
+        run: |
+          gh release view sat-history >/dev/null 2>&1 || gh release create sat-history --prerelease \
+            --title "Satellite element history (data)" \
+            --notes "Data store for tools/build_sat_history.py: thinned historical element sets from Space-Track.org (USSPACECOM), updated by the Satellite history workflow. Not a software release."
+          mkdir -p data/sat_history
+          gh release download sat-history --pattern store.json.gz --dir data/sat_history --clobber || echo "Starting a new store."
+          sha256sum data/sat_history/store.json.gz 2>/dev/null > before.sha || true
+
+      - name: Merge the current catalog and backfill from Space-Track
+        id: backfill
+        env:
+          SPACETRACK_IDENTITY: ${{ secrets.SPACETRACK_IDENTITY }}
+          SPACETRACK_PASSWORD: ${{ secrets.SPACETRACK_PASSWORD }}
+        run: |
+          python3 tools/build_sat_history.py update --catalog "$CATALOG_URL"
+          max="${{ inputs.max_requests || '200' }}"
+          [ "$max" -gt 250 ] && max=250
+          python3 tools/build_sat_history.py backfill --catalog "$CATALOG_URL" --max-requests "$max"
+          python3 tools/build_sat_history.py status
+
+      - name: Upload the store
+        run: |
+          if sha256sum --check --status before.sha 2>/dev/null; then
+            echo "Store unchanged."
+          else
+            gh release upload sat-history data/sat_history/store.json.gz --clobber
+          fi
+
+      - name: Deploy once the backfill is complete
+        if: steps.backfill.outputs.finished == 'true'
+        run: gh workflow run deploy.yml
