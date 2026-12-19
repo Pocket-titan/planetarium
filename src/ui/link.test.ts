@@ -7,7 +7,7 @@ describe('share links', () => {
     const state = {
       timeMs: utcMs(1969, 7, 20, 20, 17),
       focus: { kind: 'body', id: 'moon' } as const,
-      presetIndex: 2,
+      presetIndex: 3, // 1 hour/s
       direction: -1 as const,
       paused: true,
       distanceKm: 12345.678,
@@ -15,6 +15,12 @@ describe('share links', () => {
     const qs = encodeLink(state);
     expect(qs).toBe('t=1969-07-20T20:17Z&focus=moon&rate=-1h&paused=1&d=12300');
     expect(decodeLink(qs, parseSimTime)).toEqual({ ...state, distanceKm: 12300 });
+  });
+
+  it('encodes the 10 min/s rate', () => {
+    const qs = encodeLink({ presetIndex: 2, direction: 1 });
+    expect(qs).toBe('rate=10m');
+    expect(decodeLink(qs, parseSimTime).presetIndex).toBe(2);
   });
 
   it('formats years before 1000 and BCE', () => {

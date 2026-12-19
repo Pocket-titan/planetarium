@@ -9,6 +9,7 @@ export interface RatePreset {
 export const RATE_PRESETS: RatePreset[] = [
   { seconds: 1, label: 'real time' },
   { seconds: 60, label: '1 min/s' },
+  { seconds: 600, label: '10 min/s' },
   { seconds: 3600, label: '1 hour/s' },
   { seconds: 6 * 3600, label: '6 hours/s' },
   { seconds: DAY_S, label: '1 day/s' },
@@ -19,6 +20,9 @@ export const RATE_PRESETS: RatePreset[] = [
   { seconds: 100 * JULIAN_YEAR_S, label: '100 years/s' },
   { seconds: 1000 * JULIAN_YEAR_S, label: '1000 years/s' },
 ];
+
+/** The default rate, +1 day/s. */
+export const DEFAULT_PRESET_INDEX = RATE_PRESETS.findIndex((p) => p.seconds === DAY_S);
 
 export interface TimeRange {
   minMs: number;
@@ -33,8 +37,8 @@ export interface TimeRange {
 export class TimeController {
   timeMs: number;
   paused = false;
-  /** Index into RATE_PRESETS. */
-  presetIndex = 4;
+  /** Index into RATE_PRESETS (default: +1 day/s). */
+  presetIndex = DEFAULT_PRESET_INDEX;
   direction: 1 | -1 = 1;
   /** Set when the last tick hit the edge of the supported range. */
   hitLimit = false;
@@ -173,7 +177,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  */
 export function precisionForRate(rateSimSecondsPerSecond: number): ClockPrecision {
   const r = Math.abs(rateSimSecondsPerSecond);
-  if (r <= 120) return 'minute';
+  if (r <= 1200) return 'minute'; // up to 10 min/s, minutes still read
   if (r <= 2 * 3600) return 'hour';
   if (r <= 2 * DAY_S) return 'day';
   if (r <= 60 * DAY_S) return 'month';

@@ -37,7 +37,7 @@ import { bodyClass, bodySymbol, minorMoonClass } from './ephemeris/classificatio
 import { MINOR_MOON_COLOR, MinorMoonLayer } from './smallbodies/MinorMoonLayer';
 import { SelectionView, type PathFiller } from './smallbodies/SelectionView';
 import { jdTdb, tdbSecondsPastJ2000 } from './ephemeris/timescales';
-import { formatSimTime, parseSimTime, TimeController, utcMs } from './time/TimeController';
+import { DEFAULT_PRESET_INDEX, formatSimTime, parseSimTime, TimeController, utcMs } from './time/TimeController';
 import { AsteroidPanel } from './ui/AsteroidPanel';
 import { formatDistance, formatPeriod, Hud, type MissionItem, type MissionPanelData, type PanelData } from './ui/Hud';
 import { normalizeName, matchScore } from './ui/fuzzy';
@@ -77,7 +77,7 @@ const link = decodeLink(location.search, parseSimTime);
 // Time is limited to the span of DE440 (1549-12-31 … 2650-01-25): outside it planet positions would
 // only be approximate, and the small-body orbits (osculating elements at one epoch) drift anyway.
 /** Rate preset at start-up and after Reset: +1 day/s. */
-const DEFAULT_PRESET = 4;
+const DEFAULT_PRESET = DEFAULT_PRESET_INDEX; // +1 day/s
 const time = new TimeController({ minMs: utcMs(1550, 1, 1), maxMs: utcMs(2650, 1, 1) }, link.timeMs ?? Date.now());
 if (link.presetIndex !== undefined) time.presetIndex = link.presetIndex;
 if (link.direction) time.direction = link.direction;

@@ -34,7 +34,7 @@ export interface LinkState {
 }
 
 /** Short codes for RATE_PRESETS, in the same order. */
-export const RATE_CODES = ['1s', '1m', '1h', '6h', '1d', '1w', '1mo', '1y', '10y', '100y', '1000y'];
+export const RATE_CODES = ['1s', '1m', '10m', '1h', '6h', '1d', '1w', '1mo', '1y', '10y', '100y', '1000y'];
 if (RATE_CODES.length !== RATE_PRESETS.length) throw new Error('RATE_CODES out of sync with RATE_PRESETS');
 
 /** UTC time to minute precision: "2026-12-18T15:45Z", "-0500-03-01T00:00Z". */
