@@ -32,7 +32,7 @@ const common = /* glsl */ `
   float hMag() { return aMeta.x > 254.5 ? 99.0 : aMeta.x / 7.0 - 2.0; }
 
   // Returns false if this object is filtered out.
-  bool propagate(out vec3 relKm, out vec4 color, out float H, out float rAu) {
+  bool propagate(out vec3 relKm, out vec4 color, out float H, out float rAu, out vec3 helio) {
     H = hMag();
     color = uClassColor[int(aMeta.y + 0.5)];
     if (color.a < 0.5 || H > uMaxH) return false;
@@ -54,7 +54,7 @@ const common = /* glsl */ `
     float cO = cos(node), sO = sin(node), cw = cos(peri), sw = sin(peri), ci = cos(inc), si = sin(inc);
     vec3 P = vec3(cO * cw - sO * sw * ci, sO * cw + cO * sw * ci, sw * si);
     vec3 Q = vec3(-cO * sw - sO * cw * ci, -sO * sw + cO * cw * ci, cw * si);
-    vec3 helio = P * x + Q * y;
+    helio = P * x + Q * y;
     rAu = length(helio);
     relKm = ((helio - uOriginHi) - uOriginLo) * uKmPerAu;
     return true;
@@ -65,14 +65,29 @@ const common = /* glsl */ `
   // points crowd into fewer pixels as Δ², and dimming each by Δ⁻² keeps the surface brightness
   // constant instead of piling up into a glowing sheet. The Sun-distance term is softened
   // (the real one is 5·log10(r) plus a phase term) so distant TNOs stay visible.
+  // Phase: the IAU H–G magnitude system (Bowell et al. 1989) with the standard slope G = 0.15.
+  // An asteroid seen with the Sun behind the viewer (phase angle α ≈ 0) shows its full lit face
+  // and the opposition surge; seen towards the Sun it shows a thin crescent and fades by several
+  // magnitudes. Returns the magnitude to add, −2.5·log10((1 − G)·Φ1 + G·Φ2), softened like the
+  // Sun-distance term: at full strength (≈ 3 mag at α = 90°) most of the belt would vanish from
+  // any viewpoint outside it, so it is halved and normalised to zero at α ≈ 30° (typical from Earth).
+  float phaseMag(vec3 helio, vec3 relKm) {
+    // Camera at the scene origin: Sun→asteroid is helio, camera→asteroid is relKm.
+    float cosA = clamp(dot(normalize(helio), normalize(relKm)), -0.996, 1.0);
+    float t = sqrt((1.0 - cosA) / (1.0 + cosA)); // tan(α/2)
+    float phi1 = exp(-3.33 * pow(t, 0.63));
+    float phi2 = exp(-1.87 * pow(t, 1.22));
+    return -0.75257 * log2(max(0.85 * phi1 + 0.15 * phi2, 1e-6));
+  }
+
   // Returns false if too faint to draw.
   bool display(out vec4 mvPos, out vec4 color, out float alpha, out float size) {
-    vec3 relKm; float H; float rAu;
-    if (!propagate(relKm, color, H, rAu)) return false;
+    vec3 relKm; float H; float rAu; vec3 helio;
+    if (!propagate(relKm, color, H, rAu, helio)) return false;
     mvPos = modelViewMatrix * vec4(relKm, 1.0);
     float deltaAu = max(length(mvPos.xyz) / uKmPerAu, 1e-7);
     // 2.5·log10(x) = 0.75257·log2(x)
-    float m = H + 0.75257 * (2.0 * log2(deltaAu) + log2(max(rAu, 1e-6)));
+    float m = H + 0.75257 * (2.0 * log2(deltaAu) + log2(max(rAu, 1e-6))) + 0.5 * phaseMag(helio, relKm) - 0.65;
     alpha = clamp((uLimitMag - m) / 6.0, 0.0, 1.0);
     alpha *= alpha;
     // "Depth of field": when looking at something small (e.g. Earth orbit), objects far beyond
