@@ -4,15 +4,17 @@
  * gradient for their orbit (Gradie & Tedesco 1982; DeMeo & Carry 2014): stony S-types dominate
  * the inner belt and near-Earth space, dark carbonaceous C-types the outer belt, and dark red
  * D/P-types the Hildas and Jupiter Trojans. Colours are visual approximations of each complex's
- * reflectance (C neutral grey, S and D/P increasingly red), at similar brightness.
+ * reflectance, pushed apart in hue so the six complexes stay distinguishable: C blue-grey (flat,
+ * slightly blue spectra), X lavender, E near-white (high albedo), S golden ochre, D/P brick red
+ * (the reddest spectra), V teal (basaltic Vesta fragments; not a "redder S", so a separate hue).
  */
 export const COMPOSITIONS = [
-  { code: 1, id: 'C', name: 'C · carbonaceous', color: '#9ca6b4' },
-  { code: 2, id: 'S', name: 'S · stony', color: '#dcb48a' },
-  { code: 3, id: 'X', name: 'X · metallic / other', color: '#b9b4ae' },
-  { code: 4, id: 'E', name: 'E · bright (enstatite)', color: '#e9e9f2' },
-  { code: 5, id: 'DP', name: 'D/P · primitive, red', color: '#c98466' },
-  { code: 6, id: 'V', name: 'V · basaltic (Vesta)', color: '#e4cfae' },
+  { code: 1, id: 'C', name: 'C · carbonaceous', color: '#7d9cd6' },
+  { code: 2, id: 'S', name: 'S · stony', color: '#e8b45a' },
+  { code: 3, id: 'X', name: 'X · metallic / other', color: '#b59be6' },
+  { code: 4, id: 'E', name: 'E · bright (enstatite)', color: '#f4f6ff' },
+  { code: 5, id: 'DP', name: 'D/P · primitive, red', color: '#dc5a3c' },
+  { code: 6, id: 'V', name: 'V · basaltic (Vesta)', color: '#4fd2b0' },
 ] as const;
 
 /** Red-grey for unmeasured centaurs and trans-Neptunian objects (mostly red surfaces). */
