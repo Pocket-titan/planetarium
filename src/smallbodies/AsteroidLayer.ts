@@ -19,6 +19,7 @@ import type { KeplerElements } from '../math/kepler';
 import { asteroidFragment, asteroidPickFragment, asteroidPickVertex, asteroidVertex } from './asteroidShaders';
 import { normalizeName } from '../ui/fuzzy';
 import { CLASS_CODES, CLASS_GROUPS, decodeH } from './classes';
+import { COMPOSITIONS, hexRgb, OUTER_COLOR } from './composition';
 import { fetchBytes, fetchJson, fetchText } from '../util/fetchData';
 
 export interface AsteroidManifest {
@@ -37,6 +38,12 @@ export interface AsteroidInfo {
   diameterKm: number | null;
   neo: boolean;
   pha: boolean;
+  /** Geometric albedo, where measured. */
+  albedo: number | null;
+  /** Spectral type with its taxonomy, e.g. "Sk (Bus)", where measured. */
+  spectralType: string | null;
+  /** Composition code (see composition.ts); 0 = not measured. */
+  composition: number;
 }
 
 interface Chunk {
@@ -87,6 +94,9 @@ export class AsteroidLayer {
     uOriginLo: { value: new Vector3() },
     uKmPerAu: { value: AU_KM },
     uClassColor: { value: Array.from({ length: 16 }, () => new Vector4(1, 1, 1, 1)) },
+    uColorMode: { value: 1 },
+    uCompColor: { value: [new Vector3(0.7, 0.7, 0.7), ...COMPOSITIONS.map((c) => new Vector3(...hexRgb(c.color)))] },
+    uOuterColor: { value: new Vector3(...hexRgb(OUTER_COLOR)) },
     uMaxH: { value: 99 },
     uPointScale: { value: 1 },
     uLimitMag: { value: 25.5 },
@@ -247,6 +257,11 @@ export class AsteroidLayer {
   }
 
   /** Display limiting magnitude: higher shows more (fainter / more distant) objects. */
+  /** Colour points by orbit class (legend colours) or by composition. */
+  setColorMode(mode: 'class' | 'composition'): void {
+    this.uniforms.uColorMode.value = mode === 'composition' ? 1 : 0;
+  }
+
   setLimitMag(m: number): void {
     this.uniforms.uLimitMag.value = m;
   }
@@ -284,7 +299,7 @@ export class AsteroidLayer {
 
   classIndex(index: number): number {
     const loc = this.locate(index);
-    return loc?.chunk.data ? loc.chunk.data.meta[loc.local * 2 + 1] : 0;
+    return loc?.chunk.data ? loc.chunk.data.meta[loc.local * 2 + 1] & 15 : 0;
   }
 
   /** Name and physical data; downloads the chunk's name table on first use. */
@@ -292,13 +307,16 @@ export class AsteroidLayer {
     const loc = this.locate(index);
     if (!loc) return null;
     const names = await this.loadNames(loc.chunk);
-    const [name, h, d, flags = ''] = (names[loc.local] ?? '').split('\t');
+    const [name, h, d, flags = '', albedo = '', spec = ''] = (names[loc.local] ?? '').split('\t');
     return {
       name: name || `#${index}`,
       H: h ? Number(h) : loc.chunk.data ? decodeH(loc.chunk.data.meta[loc.local * 2]) : null,
       diameterKm: d ? Number(d) : null,
       neo: flags.includes('N'),
       pha: flags.includes('P'),
+      albedo: albedo ? Number(albedo) : null,
+      spectralType: spec || null,
+      composition: loc.chunk.data ? loc.chunk.data.meta[loc.local * 2 + 1] >> 4 : 0,
     };
   }
 

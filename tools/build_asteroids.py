@@ -8,8 +8,14 @@ Osculating elements are heliocentric, J2000 mean ecliptic, the same frame the ap
 Output (public/data/asteroids/):
   manifest.json          epoch, class table, list of chunks
   chunk_NNN.bin          'SSB2' | u32 count | f32[count] a (AU) | u16[count*4] (e, i, node, peri) | u16[count] M
-                         | u8[count*2] (Hcode, class)                                     — 16 bytes per object
+                         | u8[count*2] (Hcode, class | composition << 4)                    — 16 bytes per object
   names_NNN.tsv.gz       gzip; one line per object: name \t H \t diameter_km \t flags (N = NEO, P = PHA)
+                         \t albedo \t spectral type (e.g. "Sk (Bus)")
+
+Composition (high nibble of the class byte; 0 = not measured, the client then uses the
+compositional gradient of the belt for the orbit): from the measured spectral type (SMASSII/Bus,
+else Tholen) where SBDB has one, else from the measured geometric albedo (NEOWISE/IRAS/AKARI).
+See COMP_* below.
 
 Quantisation (u16): e = q/65535; i = q/65535·π; node, peri, M = q/65536·2π. The angle step is
 9.6e-5 rad, i.e. ≲ 45,000 km at 3 AU: invisible at any zoom where the belt is visible, and of the
@@ -64,6 +70,43 @@ FIRST_CHUNKS = [20_000, 80_000, 150_000]
 CHUNK_SIZE = 250_000
 
 H_UNKNOWN = 255
+
+# Composition codes (keep in sync with src/smallbodies/composition.ts).
+COMP_NONE, COMP_C, COMP_S, COMP_X, COMP_E, COMP_DP, COMP_V = 0, 1, 2, 3, 4, 5, 6
+PHYS_FIELDS = ["full_name", "albedo", "spec_B", "spec_T"]
+
+
+def composition(spec_b: str | None, spec_t: str | None, albedo: float | None, a: float) -> int:
+    """Taxonomic complex from a measured spectral type, else a coarse one from the albedo.
+
+    Complexes as in DeMeo & Carry (2014, Nature 505:629): C (C, B, F, G), S (S, Q, A, K, L, R, O),
+    X (X, M), E (E, Xe), D/P (D, P, T), V (V). Albedo alone: dark (< 0.1) is C-like, or D/P-like
+    beyond 3.3 AU where dark objects are mostly D/P; 0.1-0.3 S-like; > 0.3 bright (E/V-like).
+    """
+    for spec in (spec_b, spec_t):
+        t = (spec or "").strip().rstrip(":").upper()
+        if not t:
+            continue
+        if t.startswith("XE") or t[0] == "E":
+            return COMP_E
+        c = t[0]
+        if c in "CBFG":
+            return COMP_C
+        if c in "SQAKLRO":
+            return COMP_S
+        if c in "XM":
+            return COMP_X
+        if c in "DPT":
+            return COMP_DP
+        if c == "V" or c == "J":
+            return COMP_V
+    if albedo is not None:
+        if albedo < 0.1:
+            return COMP_DP if a > 3.3 else COMP_C
+        if albedo < 0.3:
+            return COMP_S
+        return COMP_E
+    return COMP_NONE
 
 
 def encode_h(h: float | None) -> int:
@@ -131,6 +174,40 @@ def fetch_page(index: int, refresh: bool, limit: int) -> list[list]:
     return payload.get("data", [])
 
 
+def fetch_physical(refresh: bool) -> dict[str, tuple]:
+    """Albedo and spectral types, only for the ~10% of asteroids that have any (one small query)."""
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    out: dict[str, tuple] = {}
+    index = 0
+    while True:
+        path = RAW_DIR / f"physical_{index:03d}.json.gz"
+        if path.exists() and not refresh:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                data = json.load(f)["data"]
+        else:
+            params = {
+                "fields": ",".join(PHYS_FIELDS),
+                "sb-kind": "a",
+                "sb-cdata": json.dumps({"OR": ["albedo|DF", "spec_B|DF", "spec_T|DF"]}),
+                "limit": str(PAGE_SIZE),
+                "limit-from": str(index * PAGE_SIZE),
+            }
+            req = urllib.request.Request(f"{API}?{urllib.parse.urlencode(params)}", headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=600) as resp:
+                payload = json.loads(resp.read())
+            if payload.get("fields") != PHYS_FIELDS:
+                raise RuntimeError(f"unexpected fields in API response: {payload.get('fields')}")
+            data = payload.get("data", [])
+            with gzip.open(path, "wt", encoding="utf-8") as f:
+                json.dump({"fields": PHYS_FIELDS, "data": data}, f)
+            print(f"  physical page {index}: {len(data)} rows")
+        for name, albedo, spec_b, spec_t in data:
+            out[(name or "").strip()] = (fnum(albedo), spec_b or None, spec_t or None)
+        if len(data) < PAGE_SIZE:
+            return out
+        index += 1
+
+
 def fetch_all(refresh: bool, max_rows: int | None) -> list[list]:
     rows: list[list] = []
     index = 0
@@ -187,8 +264,14 @@ def chunk_bounds(n: int) -> list[tuple[int, int]]:
     return bounds
 
 
-def build(rows: list[list]) -> None:
+def build(rows: list[list], physical: dict[str, tuple]) -> None:
     objs = [o for o in (parse_row(r) for r in rows) if o is not None]
+    comp_counts = collections.Counter()
+    for o in objs:
+        albedo, spec_b, spec_t = physical.get(o["name"], (None, None, None))
+        o["albedo"], o["spec"] = albedo, (f"{spec_b} (Bus)" if spec_b else f"{spec_t} (Tholen)" if spec_t else "")
+        o["comp"] = composition(spec_b, spec_t, albedo, o["a"])
+        comp_counts[o["comp"]] += 1
     skipped = len(rows) - len(objs)
     epoch_ref = collections.Counter(o["epoch"] for o in objs).most_common(1)[0][0]
     objs.sort(key=lambda o: (o["H"] if o["H"] is not None else 99.0))
@@ -215,11 +298,12 @@ def build(rows: list[list]) -> None:
             semi.append(o["a"])
             quant.extend((q_unit(o["e"]), q_unit(o["i"] / 180.0), q_angle(o["om"]), q_angle(o["w"])))
             mean.append(q_angle(m_ref))
-            meta += bytes((encode_h(o["H"]), o["cls"]))
+            meta += bytes((encode_h(o["H"]), o["cls"] | (o["comp"] << 4)))
             class_counts[o["cls"]] += 1
             h = "" if o["H"] is None else f"{o['H']:g}"
             d = "" if o["diameter"] is None else f"{o['diameter']:g}"
-            names.append(f"{o['name']}\t{h}\t{d}\t{o['flags']}")
+            alb = "" if o["albedo"] is None else f"{o['albedo']:g}"
+            names.append(f"{o['name']}\t{h}\t{d}\t{o['flags']}\t{alb}\t{o['spec']}")
         if sys.byteorder != "little":
             for arr in (semi, quant, mean):
                 arr.byteswap()
@@ -251,6 +335,7 @@ def build(rows: list[list]) -> None:
     print(f"built {len(objs):,} asteroids ({skipped:,} skipped) in {len(chunks)} chunks, "
           f"{size_mb:.1f} MB binary + {names_mb:.1f} MB names")
     print(f"common epoch JD {epoch_ref} TDB")
+    print("composition codes:", dict(sorted(comp_counts.items())))
 
 
 def main() -> None:
@@ -260,8 +345,10 @@ def main() -> None:
     args = ap.parse_args()
     print("fetching SBDB asteroid elements…")
     rows = fetch_all(args.refresh, args.limit)
-    print(f"fetched {len(rows):,} rows; building…")
-    build(rows)
+    print("fetching albedos and spectral types…")
+    physical = fetch_physical(args.refresh)
+    print(f"fetched {len(rows):,} rows, physical data for {len(physical):,}; building…")
+    build(rows, physical)
 
 
 if __name__ == "__main__":

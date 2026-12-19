@@ -1,6 +1,7 @@
 import type { AsteroidLayer } from '../smallbodies/AsteroidLayer';
 import { CLASS_GROUPS } from '../smallbodies/classes';
 import { COMET_COLOR, type CometLayer } from '../smallbodies/CometLayer';
+import { COMPOSITIONS } from '../smallbodies/composition';
 
 const LIMIT_MAG = 25.0;
 
@@ -21,6 +22,12 @@ export class AsteroidPanel {
     el.innerHTML = `
       <div class="section-title">Asteroids <span class="ast-count"></span></div>
       <div class="sat-status"></div>
+      <div class="color-mode" role="group" aria-label="Colour asteroids by">
+        <span>Colour</span><button data-mode="composition" class="active">Composition</button><button data-mode="class">Orbit class</button>
+      </div>
+      <div class="comp-legend" title="Measured spectral type or albedo where known (~9%); otherwise the belt's typical composition at that distance from the Sun">
+        ${COMPOSITIONS.map((c) => `<span><i style="background:${c.color}"></i>${c.id === 'DP' ? 'D/P' : c.id}</span>`).join('')}
+      </div>
       <div class="ast-groups"></div>
       <label class="ast-group comet-row">
         <input type="checkbox" checked /><span class="swatch" style="background:${COMET_COLOR}"></span>
@@ -40,6 +47,18 @@ export class AsteroidPanel {
       this.groupCountEls.set(g.id, row.querySelector('.gcount')!);
       groups.append(row);
     }
+
+    const legend = el.querySelector<HTMLElement>('.comp-legend')!;
+    const modeButtons = [...el.querySelectorAll<HTMLButtonElement>('.color-mode button')];
+    for (const b of modeButtons)
+      b.addEventListener('click', () => {
+        const mode = b.dataset.mode as 'class' | 'composition';
+        layer.setColorMode(mode);
+        for (const o of modeButtons) o.classList.toggle('active', o === b);
+        legend.hidden = mode !== 'composition';
+        el.classList.toggle('by-composition', mode === 'composition');
+      });
+    el.classList.add('by-composition');
 
     const cometBox = el.querySelector<HTMLInputElement>('.comet-row input')!;
     cometBox.addEventListener('change', () => comets.setVisible(cometBox.checked));

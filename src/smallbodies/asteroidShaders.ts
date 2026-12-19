@@ -15,7 +15,7 @@ const common = /* glsl */ `
   attribute float aSemi;    // a (AU)
   attribute vec4 aQuant;    // e, i, node, peri as normalized u16 (q / 65535)
   attribute float aMean;    // mean anomaly at epoch, normalized u16
-  attribute vec2 aMeta;     // H code (u8), class index
+  attribute vec2 aMeta;     // H code (u8), class index | composition << 4
 
   uniform float uDt;            // days since the catalog epoch (TDB)
   uniform vec3 uOriginHi;       // floating origin (AU), split into float32 hi + lo
@@ -26,6 +26,21 @@ const common = /* glsl */ `
   uniform float uPointScale;
   uniform float uLimitMag;      // display limiting magnitude (see below)
   uniform float uViewScaleKm;   // camera distance to the focused target
+  uniform float uColorMode;     // 0 = orbit class, 1 = composition
+  uniform vec3 uCompColor[7];   // by composition code (0 unused)
+  uniform vec3 uOuterColor;
+
+  // Composition colour: measured complex if known, else the belt's gradient for this orbit
+  // (S inner → C outer → D/P at the Hildas/Trojans; red-grey beyond Neptune), drawn a little
+  // greyer to mark it as inferred.
+  vec3 compositionColor(float comp, float a) {
+    if (comp > 0.5) return uCompColor[int(comp + 0.5)];
+    vec3 c = mix(uCompColor[2], uCompColor[1], smoothstep(2.45, 3.05, a));
+    c = mix(c, uCompColor[5], smoothstep(3.3, 3.9, a));
+    c = mix(c, uOuterColor, smoothstep(5.5, 10.0, a));
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    return mix(c, vec3(l), 0.3);
+  }
 
   const float GAUSS_K = 0.01720209895;
 
@@ -34,8 +49,10 @@ const common = /* glsl */ `
   // Returns false if this object is filtered out.
   bool propagate(out vec3 relKm, out vec4 color, out float H, out float rAu, out vec3 helio) {
     H = hMag();
-    color = uClassColor[int(aMeta.y + 0.5)];
+    float cls = mod(aMeta.y + 0.5, 16.0) - 0.5;
+    color = uClassColor[int(cls + 0.5)];
     if (color.a < 0.5 || H > uMaxH) return false;
+    if (uColorMode > 0.5) color.rgb = compositionColor(floor((aMeta.y + 0.5) / 16.0), aSemi);
 
     // Angles are stored as q / 65536 · 2π; normalized attributes give q / 65535.
     const float ANGLE = PI2 * 65535.0 / 65536.0;

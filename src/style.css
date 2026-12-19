@@ -280,3 +280,13 @@ dialog.about .about-close { position: sticky; top: 0; float: right; background: 
   .hud-right .info-title { padding-right: 30px; }
   .mission-item { padding: 6px 8px; }
 }
+
+/* Asteroid colour mode */
+.color-mode { display: flex; align-items: center; gap: 4px; margin: 2px 0 6px; font-size: 11px; color: var(--muted); }
+.color-mode span { margin-right: 4px; }
+.color-mode button { font-size: 11px; padding: 2px 7px; border-radius: 6px; }
+.color-mode button.active { border-color: rgba(138, 166, 220, 0.6); color: var(--text, #dfe6f2); background: rgba(138, 166, 220, 0.14); }
+.comp-legend { display: flex; flex-wrap: wrap; gap: 3px 9px; font-size: 11px; color: var(--muted); margin: 0 0 6px; }
+.comp-legend[hidden] { display: none; }
+.comp-legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
+.by-composition .ast-groups .swatch { opacity: 0.35; }

@@ -959,6 +959,8 @@ function smallPanelData(key: SmallKey): PanelData {
     color = groupOfClass(cls).color;
     if (selectedInfo?.H != null) rows.push(['Absolute magnitude H', selectedInfo.H.toFixed(2)]);
     if (selectedInfo?.diameterKm) rows.push(['Diameter', `${selectedInfo.diameterKm.toLocaleString('en-US')} km`]);
+    if (selectedInfo?.spectralType) rows.push(['Spectral type', selectedInfo.spectralType]);
+    if (selectedInfo?.albedo != null) rows.push(['Albedo', selectedInfo.albedo.toFixed(3)]);
     if (selectedInfo?.pha) rows.push(['Hazard class', 'Potentially hazardous']);
   } else {
     const c = comets.comets[index];
