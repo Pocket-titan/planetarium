@@ -14,7 +14,7 @@ import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { ChebyshevEphemeris } from './ephemeris/ChebyshevEphemeris';
 import { MoonModels } from './ephemeris/moons';
 import { PlanetaryEphemeris } from './ephemeris/PlanetaryEphemeris';
-import { BODIES, BODY_BY_ID, CHARON_MASS_FRACTION, isMoon, type BodyId } from './ephemeris/bodies';
+import { BODIES, BODY_BY_ID, CHARON_MASS_FRACTION, isMoon, type BodyId, type PlanetId } from './ephemeris/bodies';
 import type { Orientation, State } from './ephemeris/types';
 import { AU_KM, DAY_S, JULIAN_YEAR_S } from './math/constants';
 import { conicPath, conicState, GAUSS_K, keplerToConic, radToDeg, stateToElements, type ConicElements } from './math/kepler';
@@ -309,7 +309,9 @@ function selectionPath(key: SmallKey, s: SmallState): PathFiller {
 const linkBody = link.focus?.kind === 'body' && BODY_BY_ID[link.focus.id as BodyId] ? (link.focus.id as BodyId) : null;
 const startKey: TargetKey = linkBody ?? 'sun';
 const startDistance = linkBody && link.distanceKm ? Math.max(link.distanceKm, BODY_BY_ID[linkBody].radiusKm * 1.05) : defaultViewDistance(startKey);
-const rig = new CameraRig<TargetKey>(camera, controls, startKey, new Vector3(1, -1.6, 0.9).setLength(startDistance));
+/** Direction (target → camera) of the opening view: above the ecliptic, looking down at the orbits. */
+const HOME_DIR = new Vector3(1, -1.6, 0.9).normalize();
+const rig = new CameraRig<TargetKey>(camera, controls, startKey, HOME_DIR.clone().setLength(startDistance));
 controls.minDistance = targetRadius(startKey) * 1.05;
 
 function targetPosition(key: TargetKey): Vector3 {
@@ -349,7 +351,7 @@ function defaultViewDistance(key: TargetKey): number {
  * Point the camera at `key`. Focusing anything other than the open mission's craft (or, for a
  * mission without a trajectory, the body it was shown at) closes that mission.
  */
-function focusOn(key: TargetKey, distance?: number, keepMission = false, force = false): void {
+function focusOn(key: TargetKey, distance?: number, keepMission = false, force = false, dir: Vector3 | null = null): void {
   if (!keepMission && missionIndex !== null && key !== missionAnchor) closeMission(false);
   if (!isSmall(key)) clearSelection(); // clicking a planet replaces a small-object selection
   closedPanelFor = null; // choosing a target again brings its panel back
@@ -359,7 +361,7 @@ function focusOn(key: TargetKey, distance?: number, keepMission = false, force =
     return;
   }
   distance ??= defaultViewDistance(key);
-  let endDir: Vector3 | null = null;
+  let endDir: Vector3 | null = dir;
   if (isSmall(key) && parseSmall(key).kind === 'sat') {
     // Arrive above and behind a satellite, so Earth is in view below it.
     const s = smallState(key);
@@ -397,7 +399,7 @@ const hud = new Hud(
       time.paused = false;
       if (missionIndex !== null) closeMission(false);
       clearSelection();
-      focusOn('sun', undefined, false, true);
+      focusOn('sun', defaultViewDistance('sun'), false, true, HOME_DIR); // the opening view
     },
     onClosePanel: () => {
       if (selected) clearSelection();
@@ -670,6 +672,19 @@ function inSight(p: Vector3): boolean {
   return true;
 }
 
+/** The planet whose smaller moons get orbit outlines: the focused planet, or that of a focused small moon. */
+function minorMoonOrbitPlanet(): PlanetId | null {
+  const key = rig.focus;
+  if (isSmall(key)) {
+    const { kind, index } = parseSmall(key);
+    return kind === 'mn' ? minorMoons.moons[index].planet : null;
+  }
+  const def = BODY_BY_ID[key as BodyId];
+  // Focused on a major moon (e.g. Titan): show its planet's small moons too.
+  const planet = def.parent && def.parent !== 'sun' ? def.parent : def.id;
+  return planet as PlanetId;
+}
+
 /** The nearest planet or moon whose visible disc is under the pointer (scene space), if any. */
 function bodyUnderPointer(x: number, y: number, w: number, h: number): BodyId | null {
   const ndc = new Vector3((x / w) * 2 - 1, -(y / h) * 2 + 1, 0.5);
@@ -699,21 +714,33 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   const rect = renderer.domElement.getBoundingClientRect();
   const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
   const w = rect.width, h = rect.height;
-  const candidates: { key: SmallKey; distPx: number }[] = [];
+  // Each class has its own hit radius, and a weight that divides its pointer distance: prominent
+  // objects (bright comets with tails, moons) win over the faint asteroid or satellite dot that
+  // happens to be a few pixels nearer the pointer.
+  const candidates: { key: SmallKey; score: number }[] = [];
+  const add = (key: SmallKey, distPx: number, weight: number) => candidates.push({ key, score: distPx / weight });
   rig.inSceneSpace(() => {
     // Only objects in plain sight: anything behind a planet or moon can't be picked.
-    const moon = minorMoons.pick(camera, x, y, w, h, 8, inSight);
-    if (moon) candidates.push({ key: `mn:${moon.index}`, distPx: moon.distPx - 1.5 });
+    const moon = minorMoons.pick(camera, x, y, w, h, 12, inSight);
+    if (moon) add(`mn:${moon.index}`, moon.distPx, 2);
     const sat = satellites.pick(camera, x, y, w, h, 7, inSight);
-    if (sat) candidates.push({ key: `sat:${sat.index}`, distPx: sat.distPx - 1 }); // slight preference
-    const com = comets.pick(camera, x, y, w, h, 8, inSight);
-    if (com) candidates.push({ key: `com:${com.index}`, distPx: com.distPx - 0.5 });
+    if (sat) add(`sat:${sat.index}`, sat.distPx, 1);
+    const com = comets.pick(camera, x, y, w, h, 18, inSight);
+    if (com) add(`com:${com.index}`, com.distPx, 1 + 2.5 * Math.min(1, com.alpha * 2));
     if (asteroids.group.visible) {
       const ast = asteroids.pick(renderer, camera, x, y);
-      if (ast && inSight(tmpR.subVectors(smallState(`ast:${ast.index}`).pos, origin))) candidates.push({ key: `ast:${ast.index}`, distPx: ast.distPx });
+      if (ast) {
+        // The GPU pick measures to the sprite's edge; score asteroids by their centre like the rest.
+        const p = tmpR.subVectors(smallState(`ast:${ast.index}`).pos, origin);
+        if (inSight(p)) {
+          p.project(camera);
+          const d = Math.hypot(((p.x + 1) / 2) * w - x, ((1 - p.y) / 2) * h - y);
+          if (d <= 8) add(`ast:${ast.index}`, d, 1);
+        }
+      }
     }
   });
-  candidates.sort((a, b) => a.distPx - b.distPx);
+  candidates.sort((a, b) => a.score - b.score);
   if (candidates[0]) select(candidates[0].key);
   else {
     // Nothing small under the pointer: a tap on a planet's or moon's disc focuses it.
@@ -808,6 +835,7 @@ function frame(): void {
     camera,
     h,
     selected && parseSmall(selected).kind === 'mn' ? parseSmall(selected).index : null,
+    minorMoonOrbitPlanet(),
   );
   if (selected) {
     const s = smallState(selected);

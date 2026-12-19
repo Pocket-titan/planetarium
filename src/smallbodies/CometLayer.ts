@@ -84,6 +84,9 @@ export class CometLayer {
   /** Heliocentric positions (AU) for the current frame. */
   private helio = new Float64Array(0);
   private alpha = new Float32Array(0);
+  /** Which comet each drawn tail belongs to, for this frame's `tailCount` tails. */
+  private readonly tailOwner = new Int32Array(MAX_TAILS);
+  private tailCount = 0;
   private points: Points | null = null;
   private tails: LineSegments | null = null;
   private limitMag = 25.5;
@@ -243,9 +246,11 @@ export class CometLayer {
           pz = z;
           pa = na;
         }
+        this.tailOwner[tails] = k;
         tails++;
       }
     }
+    this.tailCount = tails;
     pos.needsUpdate = true;
     size.needsUpdate = true;
     (this.points.geometry.getAttribute('aAlpha') as BufferAttribute).needsUpdate = true;
@@ -266,20 +271,54 @@ export class CometLayer {
   }
 
   /** Screen-space pick among visible comets: nearest within `radiusPx`. */
-  pick(camera: PerspectiveCamera, x: number, y: number, w: number, h: number, radiusPx = 8, isVisible?: (p: Vector3) => boolean): { index: number; distPx: number } | null {
+  /**
+   * The comet nearest to the pointer within `radiusPx`: either its nucleus or the bright first half
+   * of its tail (the tail is what you see of a comet, so clicking it should pick the comet). Returns
+   * its brightness (0–1) as well, so callers can favour prominent comets.
+   */
+  pick(camera: PerspectiveCamera, x: number, y: number, w: number, h: number, radiusPx = 8, isVisible?: (p: Vector3) => boolean): { index: number; distPx: number; alpha: number } | null {
     if (!this.points || !this.group.visible) return null;
     const P = (this.points.geometry.getAttribute('position') as BufferAttribute).array as Float32Array;
-    let best: { index: number; distPx: number } | null = null;
+    const toPx = (v: Vector3): [number, number] | null => (v.project(camera).z > 1 ? null : [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h]);
+    const dist = new Map<number, number>();
     for (let k = 0; k < this.comets.length; k++) {
       if (this.alpha[k] < 0.06) continue;
-      this.tmp.set(P[3 * k], P[3 * k + 1], P[3 * k + 2]).project(camera);
-      if (this.tmp.z > 1) continue;
-      const d = Math.hypot(((this.tmp.x + 1) / 2) * w - x, ((1 - this.tmp.y) / 2) * h - y);
-      if (d <= radiusPx && (!best || d < best.distPx) && (!isVisible || isVisible(this.vis.set(P[3 * k], P[3 * k + 1], P[3 * k + 2]))))
-        best = { index: k, distPx: d };
+      const q = toPx(this.tmp.set(P[3 * k], P[3 * k + 1], P[3 * k + 2]));
+      if (!q) continue;
+      const d = Math.hypot(q[0] - x, q[1] - y);
+      if (d <= radiusPx) dist.set(k, d);
+    }
+    if (this.tails) {
+      const TP = (this.tails.geometry.getAttribute('position') as BufferAttribute).array as Float32Array;
+      for (let t = 0; t < this.tailCount; t++) {
+        const k = this.tailOwner[t];
+        for (let j = 0; j < TAIL_SEGMENTS / 2; j++) {
+          const o = (t * TAIL_SEGMENTS + j) * 6;
+          const a = toPx(this.tmp.set(TP[o], TP[o + 1], TP[o + 2]));
+          const b = toPx(this.tmp.set(TP[o + 3], TP[o + 4], TP[o + 5]));
+          if (!a || !b) continue;
+          // Slightly behind the nucleus in priority: +2 px.
+          const d = segmentDistance(x, y, a[0], a[1], b[0], b[1]) + 2;
+          if (d <= radiusPx && d < (dist.get(k) ?? Infinity)) dist.set(k, d);
+        }
+      }
+    }
+    let best: { index: number; distPx: number; alpha: number } | null = null;
+    for (const [k, d] of dist) {
+      if ((!best || d < best.distPx) && (!isVisible || isVisible(this.vis.set(P[3 * k], P[3 * k + 1], P[3 * k + 2]))))
+        best = { index: k, distPx: d, alpha: this.alpha[k] };
     }
     return best;
   }
+
+}
+
+/** Distance in px from (px, py) to the segment (ax, ay)–(bx, by). */
+function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 > 0 ? Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
 function hexToRgb(hex: string): Vector3 {

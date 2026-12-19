@@ -3,6 +3,8 @@ import {
   BufferAttribute,
   BufferGeometry,
   Group,
+  LineBasicMaterial,
+  LineSegments,
   type PerspectiveCamera,
   Points,
   ShaderMaterial,
@@ -33,6 +35,14 @@ export interface MinorMoon {
 const FADE_FROM_PX = 4;
 const FADE_TO_PX = 14;
 const LABEL_FROM_PX = 40;
+/** Line segments per orbit outline. */
+const ORBIT_SEGMENTS = 64;
+/** On-screen orbit radius (px) over which a moon's orbit fades in. */
+const ORBIT_FADE_FROM_PX = 25;
+const ORBIT_FADE_TO_PX = 70;
+/** Peak orbit brightness for moons with / without a known size (faint: there can be 100+). */
+const ORBIT_ALPHA_SIZED = 0.32;
+const ORBIT_ALPHA_SMALL = 0.18;
 
 const vertex = /* glsl */ `
   #include <common>
@@ -77,6 +87,12 @@ export class MinorMoonLayer {
   private rel = new Float64Array(0);
   private alpha = new Float32Array(0);
   private points: Points | null = null;
+  /** Orbits of the focused planet's moons, drawn about that planet (line positions are planet-centric). */
+  private orbits: LineSegments | null = null;
+  private orbitMoons: number[] = [];
+  private orbitPlanet: PlanetId | null = null;
+  private orbitBuiltTdb = NaN;
+  private orbitBuiltAt = 0;
   private labels: (CSS2DObject | null)[] = [];
   private readonly vis = new Vector3();
   private readonly tmp = new Vector3();
@@ -137,6 +153,21 @@ export class MinorMoonLayer {
     this.points.renderOrder = 2;
     this.group.add(this.points);
 
+    // Orbit outlines: sized for the planet with the most small moons, filled for one planet at a time.
+    const perPlanet = new Map<PlanetId, number>();
+    for (const m of this.moons) perPlanet.set(m.planet, (perPlanet.get(m.planet) ?? 0) + 1);
+    const maxMoons = Math.max(0, ...perPlanet.values());
+    const og = new BufferGeometry();
+    og.setAttribute('position', new BufferAttribute(new Float32Array(maxMoons * ORBIT_SEGMENTS * 2 * 3), 3));
+    og.setAttribute('color', new BufferAttribute(new Float32Array(maxMoons * ORBIT_SEGMENTS * 2 * 4), 4));
+    og.boundingSphere = new Sphere(new Vector3(), 1e12);
+    og.setDrawRange(0, 0);
+    this.orbits = new LineSegments(og, new LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: AdditiveBlending }));
+    this.orbits.frustumCulled = false;
+    this.orbits.renderOrder = 1;
+    this.orbits.visible = false;
+    this.group.add(this.orbits);
+
     // Labels only for moons with a known size (the larger, named ones).
     this.labels = this.moons.map((m, k) => {
       if (!m.radiusKm) return null;
@@ -181,8 +212,9 @@ export class MinorMoonLayer {
    * @param tdbDays days past J2000 TDB
    * @param planetPos planet centre relative to the floating origin (km), by planet
    */
-  update(tdbDays: number, planetPos: (p: PlanetId) => Vector3, camera: PerspectiveCamera, heightPx: number, selected: number | null): void {
+  update(tdbDays: number, planetPos: (p: PlanetId) => Vector3, camera: PerspectiveCamera, heightPx: number, selected: number | null, orbitPlanet: PlanetId | null = null): void {
     if (!this.points || !this.group.visible) return;
+    this.updateOrbits(tdbDays, orbitPlanet, planetPos, camera, heightPx);
     const pos = this.points.geometry.getAttribute('position') as BufferAttribute;
     const size = this.points.geometry.getAttribute('aSize') as BufferAttribute;
     const P = pos.array as Float32Array;
@@ -220,6 +252,80 @@ export class MinorMoonLayer {
     (this.points.geometry.getAttribute('aAlpha') as BufferAttribute).needsUpdate = true;
   }
 
+  /**
+   * Orbit outlines for `planet`'s regular moons (none if null). The shapes follow the slow precession:
+   * rebuilt when the date has moved, at most ~10 times a second; brightness is set every frame
+   * from how large each orbit is on screen, so they appear as you zoom in on the planet.
+   */
+  private updateOrbits(tdbDays: number, planet: PlanetId | null, planetPos: (p: PlanetId) => Vector3, camera: PerspectiveCamera, heightPx: number): void {
+    const lines = this.orbits;
+    if (!lines) return;
+    if (!planet || !this.moons.some((m) => m.planet === planet && isRegular(m))) {
+      lines.visible = false;
+      this.orbitPlanet = null;
+      return;
+    }
+    const geom = lines.geometry;
+    const posAttr = geom.getAttribute('position') as BufferAttribute;
+    const colAttr = geom.getAttribute('color') as BufferAttribute;
+    const now = performance.now();
+    const stale = planet !== this.orbitPlanet || (Math.abs(tdbDays - this.orbitBuiltTdb) > 0.01 && now - this.orbitBuiltAt > 100);
+    if (stale) {
+      this.orbitPlanet = planet;
+      this.orbitBuiltTdb = tdbDays;
+      this.orbitBuiltAt = now;
+      this.orbitMoons = [];
+      const P = posAttr.array as Float32Array;
+      const el = { a: 0, e: 0, i: 0, node: 0, w: 0, M: 0 };
+      const rates = { node: 0, w: 0, M: 0 };
+      let o = 0;
+      for (let k = 0; k < this.moons.length; k++) {
+        const m = this.moons[k];
+        if (m.planet !== planet || !isRegular(m)) continue;
+        this.orbitMoons.push(k);
+        Object.assign(el, m.orbit);
+        rates.node = m.rates.node;
+        rates.w = m.rates.w; // node and periapsis at this date; mean anomaly swept below
+        for (let j = 0; j <= ORBIT_SEGMENTS; j++) {
+          el.M = (j / ORBIT_SEGMENTS) * 360;
+          const q = meanOrbitState(el, rates, m.basis, tdbDays, this.tmp2);
+          if (j > 0) {
+            P[o] = this.tmp.x; P[o + 1] = this.tmp.y; P[o + 2] = this.tmp.z;
+            P[o + 3] = q.x; P[o + 4] = q.y; P[o + 5] = q.z;
+            o += 6;
+          }
+          this.tmp.copy(q);
+        }
+      }
+      posAttr.clearUpdateRanges();
+      posAttr.addUpdateRange(0, o);
+      posAttr.needsUpdate = true;
+      geom.setDrawRange(0, o / 3);
+    }
+    // Brightness: fade in with the orbit's on-screen radius.
+    const c = planetPos(planet);
+    lines.position.copy(c);
+    const dist = c.length() || 1;
+    const pxPerKm = heightPx / (2 * Math.tan((camera.fov * Math.PI) / 360)) / dist;
+    const C = colAttr.array as Float32Array;
+    const [r, g, b] = hexToRgb(MINOR_MOON_COLOR);
+    let any = false;
+    let o = 0;
+    for (const k of this.orbitMoons) {
+      const m = this.moons[k];
+      const fade = clamp01((m.orbit.a * pxPerKm - ORBIT_FADE_FROM_PX) / (ORBIT_FADE_TO_PX - ORBIT_FADE_FROM_PX));
+      const a = fade * (m.radiusKm ? ORBIT_ALPHA_SIZED : ORBIT_ALPHA_SMALL);
+      if (a > 0) any = true;
+      for (let v = 0; v < ORBIT_SEGMENTS * 2; v++, o += 4) {
+        C[o] = r * a; C[o + 1] = g * a; C[o + 2] = b * a; C[o + 3] = a;
+      }
+    }
+    colAttr.clearUpdateRanges();
+    colAttr.addUpdateRange(0, o);
+    colAttr.needsUpdate = true;
+    lines.visible = any;
+  }
+
   /** Screen-space pick among visible moons: nearest within `radiusPx`. */
   pick(camera: PerspectiveCamera, x: number, y: number, w: number, h: number, radiusPx = 8, isVisible?: (p: Vector3) => boolean): { index: number; distPx: number } | null {
     if (!this.points || !this.group.visible) return null;
@@ -235,6 +341,15 @@ export class MinorMoonLayer {
     }
     return best;
   }
+}
+
+/**
+ * Regular moons (near-circular, near the planet's equator: ring moons, Neptune's and Uranus's inner
+ * moons) get orbit outlines. The ~300 irregular captured moons on wide, tilted, eccentric orbits would
+ * just tangle the view; theirs shows only when one is selected.
+ */
+function isRegular(m: MinorMoon): boolean {
+  return m.orbit.e < 0.1 && (m.orbit.i < 12 || m.orbit.i > 168);
 }
 
 function clamp01(x: number): number {
