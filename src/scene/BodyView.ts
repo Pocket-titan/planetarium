@@ -9,6 +9,7 @@ import {
   LineBasicMaterial,
   Line,
   Mesh,
+  MeshBasicMaterial,
   ShaderMaterial,
   MeshStandardMaterial,
   type PerspectiveCamera,
@@ -31,6 +32,9 @@ import { makeSunSurfaceMaterial, SunCorona } from './sunMaterial';
 import { hasDetails, type Lighting, PlanetDetails } from './planetDetails';
 
 const ORBIT_MAX_POINTS = 1024;
+/** Render layer for depth-only copies of the spheres, used to hide the asteroid glow behind bodies. */
+export const OCCLUDER_LAYER = 1;
+const DEPTH_ONLY = new MeshBasicMaterial({ colorWrite: false });
 const _basis = new Matrix4();
 const _east = new Vector3();
 const _zAxis = new Vector3();
@@ -111,6 +115,9 @@ export class BodyView {
     const mesh = new Mesh(geometry, material);
     mesh.name = def.name;
     this.oriented.add(mesh);
+    const occluder = new Mesh(geometry, DEPTH_ONLY);
+    occluder.layers.set(OCCLUDER_LAYER);
+    this.oriented.add(occluder);
     this.root.add(this.oriented);
 
     if (isSun) {

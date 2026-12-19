@@ -212,7 +212,16 @@ export class MinorMoonLayer {
    * @param tdbDays days past J2000 TDB
    * @param planetPos planet centre relative to the floating origin (km), by planet
    */
-  update(tdbDays: number, planetPos: (p: PlanetId) => Vector3, camera: PerspectiveCamera, heightPx: number, selected: number | null, orbitPlanet: PlanetId | null = null): void {
+  update(
+    tdbDays: number,
+    planetPos: (p: PlanetId) => Vector3,
+    camera: PerspectiveCamera,
+    heightPx: number,
+    selected: number | null,
+    orbitPlanet: PlanetId | null = null,
+    /** False if a scene point is hidden behind a planet or moon: its label is hidden too. */
+    isVisible?: (p: Vector3) => boolean,
+  ): void {
     if (!this.points || !this.group.visible) return;
     this.updateOrbits(tdbDays, orbitPlanet, planetPos, camera, heightPx);
     const pos = this.points.geometry.getAttribute('position') as BufferAttribute;
@@ -243,7 +252,7 @@ export class MinorMoonLayer {
       S[k] = (m.radiusKm ? 4 : 3.5) * this.pixelRatio;
       const label = this.labels[k];
       if (label) {
-        label.visible = sepPx > LABEL_FROM_PX && k !== selected;
+        label.visible = sepPx > LABEL_FROM_PX && k !== selected && (!isVisible || isVisible(this.vis.set(x, y, z)));
         if (label.visible) label.position.set(x, y, z);
       }
     }

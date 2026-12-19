@@ -80,18 +80,20 @@ export class TimeController {
   /**
    * One step along the signed rate ladder: … −1 day/s, …, −real time, +real time, …, +1 day/s …
    * Stepping back from the slowest forward rate reverses; further steps run backwards faster.
-   * Doesn't change play/pause.
+   * Changing the speed while paused also plays (you pick a speed to see it).
    */
   faster(): void {
     if (this.direction === 1) this.presetIndex = Math.min(RATE_PRESETS.length - 1, this.presetIndex + 1);
     else if (this.presetIndex === 0) this.direction = 1;
     else this.presetIndex--;
+    this.paused = false;
   }
 
   slower(): void {
     if (this.direction === -1) this.presetIndex = Math.min(RATE_PRESETS.length - 1, this.presetIndex + 1);
     else if (this.presetIndex === 0) this.direction = -1;
     else this.presetIndex--;
+    this.paused = false;
   }
 
   togglePause(): void {

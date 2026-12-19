@@ -77,13 +77,11 @@ export class Hud {
   private readonly missionEl: HTMLElement;
   private readonly missionBody: HTMLElement;
   private readonly missionActions: HTMLElement;
-  private lastMissionHtml = '';
   private readonly pauseBtn: HTMLButtonElement;
   private pauseIcon = '';
   private readonly scrub: HTMLInputElement;
   private scrubbing = false;
   private readonly bodyButtons = new Map<BodyId, HTMLButtonElement>();
-  private lastInfoHtml = '';
   private lastMissionsHtml = '';
   private readonly infoMissions: HTMLElement;
 
@@ -127,9 +125,9 @@ export class Hud {
       </div>
       <div class="hud hud-controls">
         <div class="row">
-          <button data-act="slower" class="icon" title="Slower; below real time, runs backwards ([)">${ICONS.back}</button>
+          <button data-act="slower" class="icon" title="Slower; below real time, runs backwards (← or [)">${ICONS.back}</button>
           <button data-act="pause" class="icon" title="Play / pause (Space)">${ICONS.pause}</button>
-          <button data-act="faster" class="icon" title="Faster; while running backwards, slows down ( ] )">${ICONS.forward}</button>
+          <button data-act="faster" class="icon" title="Faster; while running backwards, slows down (→ or ])">${ICONS.forward}</button>
           <button data-act="now" title="Jump to now and play in real time (N)">Now</button>
           <form class="goto">
             <input name="date" placeholder="e.g. 1969-07-20 or 2030" spellcheck="false" autocomplete="off" />
@@ -263,11 +261,7 @@ export class Hud {
 
     this.infoPanel.hidden = !info;
     if (!info) return;
-    const html = renderPanel(info);
-    if (html !== this.lastInfoHtml) {
-      this.infoEl.innerHTML = html;
-      this.lastInfoHtml = html;
-    }
+    patchPanel(this.infoEl, info);
     // The mission list changes rarely while the rows above it change every frame: render it on its
     // own, so redraws don't reset its scroll position.
     const missions = info.missions?.length ? renderMissions(info.missions) : '';
@@ -286,19 +280,15 @@ export class Hud {
   /** Show (or with null, hide) the mission panel. */
   updateMission(data: MissionPanelData | null): void {
     this.missionEl.hidden = !data;
-    if (!data) {
-      this.lastMissionHtml = '';
-      return;
-    }
-    const html =
-      renderPanel({ title: data.title, subtitle: data.subtitle, link: data.link, summary: data.summary, color: '#ffb454', rows: data.rows, note: data.note, canFocus: false, canClear: false }) +
-      (data.links.length
-        ? `<div class="mission-links">${data.links.map((l) => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener">${escapeHtml(l.label)}${EXTERNAL_ICON}</a>`).join('')}</div>`
-        : '');
-    if (html !== this.lastMissionHtml) {
-      this.missionBody.innerHTML = html;
-      this.lastMissionHtml = html;
-    }
+    if (!data) return;
+    const links = data.links.length
+      ? `<div class="mission-links">${data.links.map((l) => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener">${escapeHtml(l.label)}${EXTERNAL_ICON}</a>`).join('')}</div>`
+      : '';
+    patchPanel(
+      this.missionBody,
+      { title: data.title, subtitle: data.subtitle, link: data.link, summary: data.summary, color: '#ffb454', rows: data.rows, note: data.note, canFocus: false, canClear: false },
+      links,
+    );
     const actions = data.actions.map(([id, label]) => `<button data-action="${id}"${id === 'close' ? ' title="Close (Esc)"' : ''}>${escapeHtml(label)}</button>`).join('');
     if (this.missionActions.innerHTML !== actions) this.missionActions.innerHTML = actions;
   }
@@ -311,7 +301,7 @@ function escapeHtml(text: string): string {
 const EXTERNAL_ICON =
   '<svg class="ext" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5M14 2 7 9M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5"/></svg>';
 
-function renderPanel(p: PanelData): string {
+function renderHead(p: PanelData): string {
   const symbol = p.symbol ? ` <span class="info-symbol" aria-hidden="true">${escapeHtml(p.symbol)}</span>` : '';
   const title = p.link
     ? `<a href="${escapeHtml(p.link.url)}" target="_blank" rel="noopener" title="More about ${escapeHtml(p.title)} on ${escapeHtml(p.link.site)}">${escapeHtml(p.title)}${symbol}${EXTERNAL_ICON}</a>`
@@ -319,16 +309,57 @@ function renderPanel(p: PanelData): string {
   return (
     `<div class="info-title" style="--body-color:${p.color}">${title}</div>` +
     (p.subtitle ? `<div class="info-subtitle">${escapeHtml(p.subtitle)}</div>` : '') +
-    (p.summary ? `<p class="info-summary">${escapeHtml(p.summary)}</p>` : '') +
-    p.rows
-      .map(([k, v]) =>
-        v === ''
-          ? `<div class="info-sub">${escapeHtml(k)}</div>`
-          : `<div class="info-row"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`,
-      )
-      .join('') +
-    (p.note ? `<div class="info-note">${escapeHtml(p.note)}</div>` : '')
+    (p.summary ? `<p class="info-summary">${escapeHtml(p.summary)}</p>` : '')
   );
+}
+
+function renderRows(rows: [string, string][]): string {
+  return rows
+    .map(([k, v]) =>
+      v === ''
+        ? `<div class="info-sub">${escapeHtml(k)}</div>`
+        : `<div class="info-row"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`,
+    )
+    .join('');
+}
+
+const panelState = new WeakMap<HTMLElement, { head: string; keys: string; tail: string }>();
+
+/**
+ * Update a panel in place. The rows' numbers change every frame; rebuilding the whole panel would
+ * replace the title link 60 times a second (hover flicker, lost clicks) and wipe any text
+ * selection. So: the header and tail are only rewritten when they change, and when the set of rows
+ * is unchanged only the changed value texts are updated.
+ */
+function patchPanel(el: HTMLElement, p: PanelData, tailHtml = ''): void {
+  let st = panelState.get(el);
+  if (!st) {
+    el.innerHTML = '<div class="p-head"></div><div class="p-rows"></div><div class="p-tail"></div>';
+    st = { head: '', keys: '', tail: '' };
+    panelState.set(el, st);
+  }
+  const [head, rows, tail] = Array.from(el.children) as HTMLElement[];
+  const headHtml = renderHead(p);
+  if (headHtml !== st.head) {
+    head.innerHTML = headHtml;
+    st.head = headHtml;
+  }
+  const keys = p.rows.map(([k, v]) => (v === '' ? '#' : '') + k).join('\u0000');
+  if (keys !== st.keys) {
+    rows.innerHTML = renderRows(p.rows);
+    st.keys = keys;
+  } else {
+    p.rows.forEach(([, v], i) => {
+      if (v === '') return;
+      const valueEl = rows.children[i]?.lastElementChild;
+      if (valueEl && valueEl.textContent !== v) valueEl.textContent = v;
+    });
+  }
+  const t = (p.note ? `<div class="info-note">${escapeHtml(p.note)}</div>` : '') + tailHtml;
+  if (t !== st.tail) {
+    tail.innerHTML = t;
+    st.tail = t;
+  }
 }
 
 function renderMissions(items: MissionItem[]): string {

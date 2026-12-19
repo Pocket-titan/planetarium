@@ -15,6 +15,9 @@ body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color
 /* No double-tap zoom on the page (the canvas handles its own gestures). */
 html, body, button, input { touch-action: manipulation; }
 input { -webkit-user-select: text; user-select: text; }
+/* Panel text and the date can be selected and copied (the rest of the UI can't, so drags on the
+   3-D view never select the page). */
+.info-body, .mission-body, .hud-clock .date, .hud-clock .rate { -webkit-user-select: text; user-select: text; }
 #app { position: fixed; inset: 0; }
 #app canvas { display: block; }
 
@@ -134,7 +137,7 @@ button.active { border-color: var(--accent); color: #fff; background: rgba(127, 
 
 
 /* --- Info panel actions -------------------------------------------------------------- */
-.info-symbol { font-size: 1.15em; line-height: 1; font-family: 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols', 'DejaVu Sans', sans-serif; font-weight: 400; color: var(--muted); margin-left: 2px; text-decoration: none; display: inline-block; }
+.info-symbol { font-size: 1.15em; line-height: 1; font-family: 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols', 'DejaVu Sans', sans-serif; font-weight: 400; margin-left: 2px; }
 .info-subtitle { color: var(--muted); font-size: 12px; margin: -4px 0 6px 18px; }
 .info-note { color: #f0b46a; font-size: 11px; margin-top: 8px; line-height: 1.35; }
 .info-actions { display: flex; gap: 6px; margin-top: 10px; }

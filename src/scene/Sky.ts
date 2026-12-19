@@ -138,7 +138,9 @@ export class Sky {
     geometry.setAttribute('aColor', new BufferAttribute(color, 4));
     const stars = new Points(
       geometry,
-      new ShaderMaterial({ vertexShader: starVertex, fragmentShader: starFragment, transparent: true, depthTest: false, depthWrite: false, blending: AdditiveBlending }),
+      // Not `transparent`: three draws transparent objects after all opaque ones, and with no depth
+      // test the stars would then paint over the planets. Additive blending works without it.
+      new ShaderMaterial({ vertexShader: starVertex, fragmentShader: starFragment, transparent: false, depthTest: false, depthWrite: false, blending: AdditiveBlending }),
     );
     stars.frustumCulled = false;
     stars.renderOrder = -2;

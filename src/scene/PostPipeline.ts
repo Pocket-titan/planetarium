@@ -30,6 +30,8 @@ export class PostPipeline {
   glowStrength = 0;
   /** Redraw the glow every n-th frame: it changes slowly, and drawing it costs a second pass over every asteroid. */
   glowEvery = 2;
+  /** Layer holding depth-only copies of the bodies (see BodyView), drawn before the glow source. */
+  occluderLayer = 1;
   private glowFrame = 0;
   private glowValid = false;
 
@@ -56,10 +58,18 @@ export class PostPipeline {
       ? new WebGLRenderTarget(this.size.x, this.size.y, { type: UnsignedInt101111Type, format: RGBFormat, samples, depthBuffer: true })
       : new WebGLRenderTarget(this.size.x, this.size.y, { type: HalfFloatType, samples, depthBuffer: true });
     this.hdr.texture.colorSpace = SRGBColorSpace;
+    // three.js renders built-in materials into off-screen targets in *linear* space and only
+    // honours the target's colour space for XR targets (WebGLPrograms: outputColorSpace). Without
+    // this flag, every lit, textured body came out darker and harsher than on the canvas. The flag
+    // otherwise only affects tone mapping (off here) and sRGB *byte* formats (not used).
+    // Re-check on three.js upgrades (r187: three.module.js, getProgram parameters).
+    (this.hdr as WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
 
     const [gw, gh] = this.glowSize();
     const glowOpts = { type: fullFloat ? UnsignedInt101111Type : HalfFloatType, format: fullFloat ? RGBFormat : undefined, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter };
-    this.glowA = new WebGLRenderTarget(gw, gh, glowOpts);
+    // glowA also gets a depth buffer: the planets and moons are drawn into it first (depth only),
+    // so asteroids behind them don't glow through.
+    this.glowA = new WebGLRenderTarget(gw, gh, { ...glowOpts, depthBuffer: true });
     this.glowB = new WebGLRenderTarget(gw, gh, glowOpts);
     this.glowA.texture.colorSpace = this.glowB.texture.colorSpace = SRGBColorSpace;
     this.blur = new FullScreenQuad(
@@ -136,14 +146,21 @@ export class PostPipeline {
     this.glowB?.setSize(gw, gh);
   }
 
-  /** Draw the glow source into glowA, then blur A→B→A (horizontal, vertical) twice. */
-  private renderGlow(camera: Camera): void {
+  /** Draw the occluders' depth and the glow source into glowA, then blur A→B→A (horizontal, vertical) twice. */
+  private renderGlow(scene: Scene, camera: Camera): void {
     const { renderer, glowA, glowB, blur, glowSource } = this;
     if (!glowA || !glowB || !blur || !glowSource) return;
     renderer.setRenderTarget(glowA);
     renderer.setClearColor(0x000000, 1);
     renderer.clear();
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    const mask = camera.layers.mask;
+    camera.layers.set(this.occluderLayer);
+    renderer.render(scene, camera);
+    camera.layers.mask = mask;
     renderer.render(glowSource, camera);
+    renderer.autoClear = autoClear;
     const mat = blur.material as ShaderMaterial;
     for (let pass = 0; pass < 2; pass++) {
       for (const [src, dst, dx, dy] of [[glowA, glowB, 1, 0], [glowB, glowA, 0, 1]] as const) {
@@ -163,7 +180,7 @@ export class PostPipeline {
     const glow = this.glowSource?.visible ? this.glowStrength : 0;
     if (glow > 0.001) {
       if (!this.glowValid || ++this.glowFrame >= this.glowEvery) {
-        this.renderGlow(camera);
+        this.renderGlow(scene, camera);
         this.glowFrame = 0;
         this.glowValid = true;
       }

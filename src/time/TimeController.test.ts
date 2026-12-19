@@ -61,6 +61,16 @@ describe('TimeController', () => {
     expect(t.timeMs).toBe(target + DAY_S * 1000);
   });
 
+  it('plays when the speed is changed while paused', () => {
+    const t = new TimeController(range, range.minMs + DAY_S * 1000 * 400);
+    t.paused = true;
+    t.faster();
+    expect(t.paused).toBe(false);
+    t.paused = true;
+    t.slower();
+    expect(t.paused).toBe(false);
+  });
+
   it('plays away from the range edge it stopped at', () => {
     const t = new TimeController(range, range.maxMs);
     t.paused = true;

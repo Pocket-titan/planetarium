@@ -122,7 +122,8 @@ scene.add(sky.milkyWay);
 sky.loadStars().then((stars) => scene.add(stars), (err) => console.warn('[sky]', err));
 const sunLight = new PointLight(0xffffff, 3.3, 0, 0); // no falloff: keep outer planets visible
 scene.add(sunLight);
-scene.add(new AmbientLight(0xffffff, 0.12));
+// Fill light: night sides stay clearly darker but never pitch black, so their surface still reads.
+scene.add(new AmbientLight(0xffffff, 0.15));
 
 // --- Major bodies ------------------------------------------------------------------------
 interface BodyRuntime {
@@ -645,10 +646,16 @@ window.addEventListener('keydown', (ev) => {
       ev.preventDefault();
       break;
     case ']':
+    case 'ArrowRight':
+      if (ev.key.startsWith('Arrow') && ev.target instanceof HTMLInputElement) break; // the timeline slider uses arrows
       time.faster();
+      ev.preventDefault();
       break;
     case '[':
+    case 'ArrowLeft':
+      if (ev.key.startsWith('Arrow') && ev.target instanceof HTMLInputElement) break;
       time.slower();
+      ev.preventDefault();
       break;
     case 'n':
     case 'N':
@@ -850,6 +857,7 @@ function frame(): void {
     h,
     selected && parseSmall(selected).kind === 'mn' ? parseSmall(selected).index : null,
     minorMoonOrbitPlanet(),
+    inSight,
   );
   if (selected) {
     const s = smallState(selected);
@@ -1222,8 +1230,16 @@ function declutter(): void {
       const close = b.screen.distanceTo(rt(def.parent).screen) < 24 && def.id !== focusedBody;
       b.view.setOrbitVisible(!close);
     }
+    // Behind another body (e.g. a moon passing behind its planet): no label or marker dot.
+    let hidden = false;
+    for (const [id, o] of runtime) {
+      if (id !== def.id && blocksSight(b.view.root.position, o.view.root.position, o.view.def.radiusKm)) {
+        hidden = true;
+        break;
+      }
+    }
     const crowded = shown.some((s) => s.screen.distanceTo(b.screen) < 18);
-    const visible = !crowded || def.id === focusedBody;
+    const visible = !hidden && (!crowded || def.id === focusedBody);
     b.view.setLabelVisible(visible);
     if (visible) shown.push(b);
   }
