@@ -31,6 +31,7 @@ import { MissionCatalog, missionLinks, roleAt, STATUS_LABEL, Trajectory, CENTER_
 import { MISSION_COLOR, MissionView } from './missions/MissionView';
 import { fetchJson } from './util/fetchData';
 import { blocksSight } from './scene/occlusion';
+import { FrameBench } from './dev/bench';
 import { bodyClass, bodySymbol, minorMoonClass } from './ephemeris/classification';
 import { MINOR_MOON_COLOR, MinorMoonLayer } from './smallbodies/MinorMoonLayer';
 import { SelectionView, type PathFiller } from './smallbodies/SelectionView';
@@ -89,6 +90,9 @@ renderer.setPixelRatio(pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
 app.append(renderer.domElement);
+
+const benchParam = new URLSearchParams(location.search).get('bench');
+const bench = benchParam !== null ? new FrameBench(renderer, Number(benchParam) || 20) : null;
 
 const labelRenderer = new CSS2DRenderer();
 labelRenderer.setSize(window.innerWidth, window.innerHeight);
@@ -852,7 +856,9 @@ function frame(): void {
   declutter();
 
   // 4. Render.
+  bench?.begin();
   renderer.render(scene, camera);
+  bench?.end();
   labelRenderer.render(scene, camera);
   rig.afterRender();
 
