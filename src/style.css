@@ -10,6 +10,11 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+/* An app, not a document: no text selection (a stray Cmd+A or drag would tint everything blue). */
+body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+/* No double-tap zoom on the page (the canvas handles its own gestures). */
+html, body, button, input { touch-action: manipulation; }
+input { -webkit-user-select: text; user-select: text; }
 #app { position: fixed; inset: 0; }
 #app canvas { display: block; }
 
@@ -64,7 +69,10 @@ button.active { border-color: var(--accent); color: #fff; background: rgba(127, 
 .hud-clock .warn { color: #f0b46a; margin-top: 4px; font-size: 12px; }
 .hud-clock .warn:empty { display: none; }
 
-.hud-bodies { top: 110px; left: 14px; width: 150px; }
+.hud-left { position: absolute; top: 110px; left: 14px; width: 150px; display: flex; flex-direction: column; gap: 8px; z-index: 1; }
+.hud-left > .hud { position: relative; }
+.reset-btn { padding: 7px 12px; text-align: center; font-size: 13px; }
+.reset-btn:hover { background: rgba(30, 38, 56, 0.85); }
 .section-title { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
 .section-title:not(:first-child) { margin-top: 12px; }
 .body-list { display: flex; flex-direction: column; gap: 3px; }
@@ -237,25 +245,26 @@ dialog.about .about-close { position: sticky; top: 0; float: right; background: 
 .mission-label .name { color: #ffd59a; }
 
 @media (max-width: 900px) {
-  .hud-bodies { display: none; }
-  .hud-clock { top: 10px; left: 10px; width: auto; padding: 6px 9px; }
+  /* Search across the top; under it on the left the clock, Layers and Reset; panels on the right. */
+  .hud-goto { top: 10px; left: 10px; right: 10px; transform: none; width: auto; }
+  .hud-goto input { padding: 6px 8px; }
+  .hud-clock { top: 58px; left: 10px; width: auto; padding: 6px 9px; }
   .hud-clock .date { font-size: 15px; }
   .hud-clock .rate { font-size: 11px; }
   .hud-clock .warn { font-size: 11px; max-width: 170px; }
-  .hud-goto { top: 10px; right: 10px; left: auto; transform: none; width: min(260px, calc(100vw - 190px)); }
-  .hud-goto input { padding: 6px 8px; }
-  /* Layers: on the left, under the clock; collapsed behind a button at first. */
-  .hud-layers { top: 70px; left: 10px; right: auto; bottom: auto; width: min(280px, calc(100vw - 20px)); max-height: calc(100vh - 210px); min-height: 0; z-index: 3; }
+  .hud-layers { top: 108px; left: 10px; right: auto; bottom: auto; width: min(280px, calc(100vw - 20px)); max-height: calc(100vh - 230px); min-height: 0; z-index: 3; }
   .hud-layers .layers-toggle { display: block; width: 100%; margin-bottom: 8px; }
   .hud-layers.collapsed { width: auto; padding: 0; overflow: visible; }
-  .hud-layers.collapsed .layers-toggle { margin: 0; }
+  .hud-layers.collapsed .layers-toggle { margin: 0; min-width: 76px; }
   .hud-layers.collapsed .layers-content { display: none; }
-  /* Info and mission panels: stacked on the right, under the search box. */
-  .hud-right { top: 62px; right: 10px; flex-direction: column; align-items: flex-end; gap: 8px; max-height: calc(100vh - 200px); }
-  .hud-right > .hud { width: min(270px, calc(100vw - 120px)); max-height: 42vh; font-size: 12px; padding: 8px 10px; }
-  .hud-right > .hud-mission { margin-top: 0; max-height: 30vh; }
+  .hud-left { top: 146px; left: 10px; width: auto; }
+  .hud-left .hud-bodies { display: none; }
+  .reset-btn { min-width: 76px; padding: 6px 10px; font-size: 13px; }
+  .hud-right { top: 108px; right: 10px; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .hud-right > .hud { width: min(270px, calc(100vw - 110px)); max-height: 32vh; font-size: 12px; padding: 8px 10px; }
+  .hud-right > .hud-mission { margin-top: 0; max-height: 23vh; }
   .info-title { font-size: 14px; }
-  .mission-list { max-height: 150px; }
+  .mission-list { max-height: 120px; }
   .hud-controls { bottom: 10px; width: calc(100vw - 20px); padding: 8px; }
   .hud-controls .row { gap: 4px; }
   .goto { flex: 1; min-width: 0; margin-left: 2px; }
@@ -265,4 +274,8 @@ dialog.about .about-close { position: sticky; top: 0; float: right; background: 
 /* iOS Safari zooms the page into any text field under 16 px: keep inputs at 16 px on touch screens. */
 @media (pointer: coarse) {
   input[type='text'], input[type='search'], input:not([type]) { font-size: 16px; }
+  /* Finger-sized targets. */
+  .panel-close { width: 36px; height: 36px; top: 2px; right: 2px; font-size: 15px; line-height: 36px; }
+  .hud-right .info-title { padding-right: 30px; }
+  .mission-item { padding: 6px 8px; }
 }

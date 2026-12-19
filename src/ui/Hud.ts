@@ -6,6 +6,8 @@ export interface HudCallbacks {
   onFocus(id: BodyId): void;
   /** Focus the object currently shown in the info panel. */
   onFocusShown(): void;
+  /** Reset: time to now at the default rate, view centred on the Sun. */
+  onReset(): void;
   /** The info panel's ✕: clears a selection, or hides the panel of the focused body. */
   onClosePanel(): void;
   /** A mission was picked from a body's mission list. */
@@ -80,6 +82,8 @@ export class Hud {
   private scrubbing = false;
   private readonly bodyButtons = new Map<BodyId, HTMLButtonElement>();
   private lastInfoHtml = '';
+  private lastMissionsHtml = '';
+  private readonly infoMissions: HTMLElement;
 
   constructor(
     root: HTMLElement,
@@ -97,14 +101,18 @@ export class Hud {
         <div class="rate"></div>
         <div class="warn"></div>
       </div>
-      <div class="hud hud-bodies">
-        <div class="section-title">Focus</div>
-        <div class="body-list"></div>
+      <div class="hud-left">
+        <div class="hud hud-bodies">
+          <div class="section-title">Focus</div>
+          <div class="body-list"></div>
+        </div>
+        <button class="hud reset-btn" title="Back to now, +1 day/s, centred on the Sun">Reset</button>
       </div>
       <div class="hud-right">
         <div class="hud hud-info">
           <button class="panel-close" data-info="close" title="Close panel" aria-label="Close panel">✕</button>
           <div class="info-body"></div>
+          <div class="info-missions"></div>
           <div class="info-actions">
             <button data-info="focus">Focus</button>
           </div>
@@ -140,11 +148,12 @@ export class Hud {
     this.rateEl = $('.hud-clock .rate');
     this.warnEl = $('.hud-clock .warn');
     this.infoEl = $('.hud-info .info-body');
+    this.infoMissions = $('.hud-info .info-missions');
     this.infoFocusBtn = $('[data-info="focus"]');
     this.infoPanel = $('.hud-info');
     this.infoFocusBtn.addEventListener('click', () => cb.onFocusShown());
     $('[data-info="close"]').addEventListener('click', () => cb.onClosePanel());
-    this.infoEl.addEventListener('click', (ev) => {
+    this.infoMissions.addEventListener('click', (ev) => {
       const item = (ev.target as HTMLElement).closest<HTMLElement>('[data-mission]');
       if (item) cb.onMission(Number(item.dataset.mission));
     });
@@ -152,6 +161,7 @@ export class Hud {
     this.missionBody = $('.mission-body');
     this.missionActions = $('.mission-actions');
     $('.hud-mission .panel-close').addEventListener('click', () => cb.onMissionAction('close'));
+    $('.reset-btn').addEventListener('click', () => cb.onReset());
     this.missionActions.addEventListener('click', (ev) => {
       const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
       if (btn) cb.onMissionAction(btn.dataset.action!);
@@ -256,6 +266,17 @@ export class Hud {
       this.infoEl.innerHTML = html;
       this.lastInfoHtml = html;
     }
+    // The mission list changes rarely while the rows above it change every frame: render it on its
+    // own, so redraws don't reset its scroll position.
+    const missions = info.missions?.length ? renderMissions(info.missions) : '';
+    if (missions !== this.lastMissionsHtml) {
+      const list = this.infoMissions.querySelector('.mission-list');
+      const keep = list && missions ? list.scrollTop : 0;
+      this.infoMissions.innerHTML = missions;
+      this.lastMissionsHtml = missions;
+      const fresh = this.infoMissions.querySelector('.mission-list');
+      if (fresh) fresh.scrollTop = keep;
+    }
     this.infoFocusBtn.parentElement!.style.display = info.canFocus ? '' : 'none';
   }
 
@@ -303,8 +324,7 @@ function renderPanel(p: PanelData): string {
           : `<div class="info-row"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`,
       )
       .join('') +
-    (p.note ? `<div class="info-note">${escapeHtml(p.note)}</div>` : '') +
-    (p.missions?.length ? renderMissions(p.missions) : '')
+    (p.note ? `<div class="info-note">${escapeHtml(p.note)}</div>` : '')
   );
 }
 

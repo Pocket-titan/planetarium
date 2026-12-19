@@ -2,7 +2,7 @@ import type { AsteroidLayer } from '../smallbodies/AsteroidLayer';
 import { CLASS_GROUPS } from '../smallbodies/classes';
 import { COMET_COLOR, type CometLayer } from '../smallbodies/CometLayer';
 
-const LIMIT_MAG = 25.5;
+const LIMIT_MAG = 25.0;
 
 /** Small-body controls: loading status, class toggles and comets. */
 export class AsteroidPanel {

@@ -73,6 +73,8 @@ moonModels.load();
 const link = decodeLink(location.search, parseSimTime);
 // Time is limited to the span of DE440 (1549-12-31 … 2650-01-25): outside it planet positions would
 // only be approximate, and the small-body orbits (osculating elements at one epoch) drift anyway.
+/** Rate preset at start-up and after Reset: +1 day/s. */
+const DEFAULT_PRESET = 4;
 const time = new TimeController({ minMs: utcMs(1550, 1, 1), maxMs: utcMs(2650, 1, 1) }, link.timeMs ?? Date.now());
 if (link.presetIndex !== undefined) time.presetIndex = link.presetIndex;
 if (link.direction) time.direction = link.direction;
@@ -347,12 +349,12 @@ function defaultViewDistance(key: TargetKey): number {
  * Point the camera at `key`. Focusing anything other than the open mission's craft (or, for a
  * mission without a trajectory, the body it was shown at) closes that mission.
  */
-function focusOn(key: TargetKey, distance?: number, keepMission = false): void {
+function focusOn(key: TargetKey, distance?: number, keepMission = false, force = false): void {
   if (!keepMission && missionIndex !== null && key !== missionAnchor) closeMission(false);
   if (!isSmall(key)) clearSelection(); // clicking a planet replaces a small-object selection
   closedPanelFor = null; // choosing a target again brings its panel back
   hud.setFocus(key);
-  if (key === rig.focus && !rig.transitioning) {
+  if (key === rig.focus && !rig.transitioning && !force) {
     rig.recenter(); // already there: no new flight, just undo any WASD panning
     return;
   }
@@ -387,6 +389,15 @@ const hud = new Hud(
     onFocus: (id) => focusOn(id),
     onFocusShown: () => {
       if (selected) focusOn(selected);
+    },
+    onReset: () => {
+      time.seek(Date.now());
+      time.presetIndex = DEFAULT_PRESET;
+      time.direction = 1;
+      time.paused = false;
+      if (missionIndex !== null) closeMission(false);
+      clearSelection();
+      focusOn('sun', undefined, false, true);
     },
     onClosePanel: () => {
       if (selected) clearSelection();
@@ -577,6 +588,10 @@ new AboutDialog(app);
 
 // --- Input -------------------------------------------------------------------------------
 const FOCUS_KEYS: BodyId[] = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
+// No page zoom (pinch on panels, double-tap) in iOS Safari, which ignores maximum-scale for gestures;
+// pinching the 3-D view zooms the camera instead.
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+
 // WASD: move the view around while staying in the focused body's frame (see CameraRig.pan).
 const panKeys = new Set<string>();
 const PAN_KEYS = new Set(['w', 'a', 's', 'd']);
@@ -702,9 +717,10 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   if (candidates[0]) select(candidates[0].key);
   else {
     // Nothing small under the pointer: a tap on a planet's or moon's disc focuses it.
+    // (The focused body's own disc fills the view up close: tapping it again changes nothing.)
     const body = bodyUnderPointer(x, y, w, h);
-    if (body) focusOn(body);
-    else clearSelection();
+    if (body && body !== rig.focus) focusOn(body);
+    else if (!body) clearSelection();
   }
 });
 
