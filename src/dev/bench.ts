@@ -3,8 +3,8 @@ import type { WebGLRenderer } from 'three';
 /**
  * Frame-time benchmark, enabled with `?bench` (optionally `?bench=<delay s>`, default 20, so all
  * asteroid chunks have loaded). Measures GPU time per frame with EXT_disjoint_timer_query_webgl2
- * when the browser offers it, else CPU time to gl.finish(). After 300 frames it logs the median
- * and 90th percentile and stores them in `window.__bench`.
+ * when the browser offers it, else CPU time to gl.finish(). After 300 frames it logs the mean,
+ * median and 90th percentile and stores them in `window.__bench`.
  */
 export class FrameBench {
   private readonly gl: WebGL2RenderingContext;
@@ -56,7 +56,8 @@ export class FrameBench {
     if (this.samples.length >= 300) {
       this.done = true;
       const s = [...this.samples].sort((a, b) => a - b);
-      const result = { method: this.ext ? 'gpu-timer' : 'finish', median: s[s.length >> 1], p90: s[Math.floor(s.length * 0.9)] };
+      const mean = s.reduce((a, b) => a + b, 0) / s.length;
+      const result = { method: this.ext ? 'gpu-timer' : 'finish', mean, median: s[s.length >> 1], p90: s[Math.floor(s.length * 0.9)] };
       (window as unknown as { __bench: unknown }).__bench = result;
       console.log('[bench]', JSON.stringify(result));
     }
