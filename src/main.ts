@@ -323,7 +323,8 @@ function selectionPath(key: SmallKey, s: SmallState): PathFiller {
 const linkBody = link.focus?.kind === 'body' && BODY_BY_ID[link.focus.id as BodyId] ? (link.focus.id as BodyId) : null;
 const startKey: TargetKey = linkBody ?? 'sun';
 // Phones start on the Sun with its panel closed (the view is small); a shared link to a body shows it.
-if (!linkBody && matchMedia('(max-width: 900px)').matches) closedPanelFor = startKey;
+const isPhoneLayout = () => matchMedia('(max-width: 900px)').matches;
+if (!linkBody && isPhoneLayout()) closedPanelFor = startKey;
 const startDistance = linkBody && link.distanceKm ? Math.max(link.distanceKm, BODY_BY_ID[linkBody].radiusKm * 1.05) : defaultViewDistance(startKey);
 /** Direction (target → camera) of the opening view: above the ecliptic, looking down at the orbits. */
 const HOME_DIR = new Vector3(1, -1.6, 0.9).normalize();
@@ -416,6 +417,7 @@ const hud = new Hud(
       if (missionIndex !== null) closeMission(false);
       clearSelection();
       focusOn('sun', defaultViewDistance('sun'), false, true, HOME_DIR); // the opening view
+      if (isPhoneLayout()) closedPanelFor = 'sun'; // as at start: focused, panel closed
     },
     onClosePanel: () => {
       if (selected) clearSelection();

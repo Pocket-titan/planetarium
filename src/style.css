@@ -11,13 +11,19 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 /* An app, not a document: no text selection (a stray Cmd+A or drag would tint everything blue). */
-body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+/* No text selection, iOS loupe or long-press callout on the 3-D view and controls. */
+body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 /* No double-tap zoom on the page (the canvas handles its own gestures). */
 html, body, button, input { touch-action: manipulation; }
 input { -webkit-user-select: text; user-select: text; }
 /* Panel text and the date can be selected and copied (the rest of the UI can't, so drags on the
    3-D view never select the page). */
 .info-body, .mission-body, .hud-clock .date, .hud-clock .rate { -webkit-user-select: text; user-select: text; }
+/* On touch screens a long press is how you scroll a panel or drag the view: selectable text there
+   brings up iOS's magnifier and selection handles instead. Text selection is for mouse users. */
+@media (pointer: coarse) {
+  .info-body, .mission-body, .hud-clock .date, .hud-clock .rate { -webkit-user-select: none; user-select: none; }
+}
 #app { position: fixed; inset: 0; }
 #app canvas { display: block; }
 
@@ -252,19 +258,19 @@ dialog.about .about-close { position: sticky; top: 0; float: right; background: 
   /* Search across the top; under it on the left the clock, Layers and Reset; panels on the right. */
   .hud-goto { top: 10px; left: 10px; right: 10px; transform: none; width: auto; }
   .hud-goto input { padding: 6px 8px; }
-  .hud-clock { top: 58px; left: 10px; width: auto; padding: 6px 9px; }
+  .hud-clock { top: 66px; left: 10px; width: auto; padding: 6px 9px; }
   .hud-clock .date { font-size: 15px; }
   .hud-clock .rate { font-size: 11px; }
   .hud-clock .warn { font-size: 11px; max-width: 170px; }
-  .hud-layers { top: 115px; left: 10px; right: auto; bottom: auto; width: min(280px, calc(100vw - 20px)); max-height: calc(100vh - 230px); min-height: 0; z-index: 3; }
+  .hud-layers { top: 123px; left: 10px; right: auto; bottom: auto; width: min(280px, calc(100vw - 20px)); max-height: calc(100vh - 230px); min-height: 0; z-index: 3; }
   .hud-layers .layers-toggle { display: block; width: 100%; margin-bottom: 8px; }
   .hud-layers.collapsed { width: auto; padding: 0; overflow: visible; }
   .hud-layers.collapsed .layers-toggle { margin: 0; min-width: 76px; }
   .hud-layers.collapsed .layers-content { display: none; }
-  .hud-left { top: 154px; left: 10px; width: auto; }
+  .hud-left { top: 162px; left: 10px; width: auto; }
   .hud-left .hud-bodies { display: none; }
   .reset-btn { min-width: 76px; padding: 6px 10px; font-size: 13px; }
-  .hud-right { top: 115px; right: 10px; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .hud-right { top: 123px; right: 10px; flex-direction: column; align-items: flex-end; gap: 8px; }
   .hud-right > .hud { width: min(270px, calc(100vw - 110px)); max-height: 32vh; font-size: 12px; padding: 8px 10px; }
   .hud-right > .hud-mission { margin-top: 0; max-height: 23vh; }
   .info-title { font-size: 14px; }
