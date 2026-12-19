@@ -32,6 +32,7 @@ import { MISSION_COLOR, MissionView } from './missions/MissionView';
 import { fetchJson } from './util/fetchData';
 import { blocksSight } from './scene/occlusion';
 import { FrameBench } from './dev/bench';
+import { PostPipeline } from './scene/PostPipeline';
 import { bodyClass, bodySymbol, minorMoonClass } from './ephemeris/classification';
 import { MINOR_MOON_COLOR, MinorMoonLayer } from './smallbodies/MinorMoonLayer';
 import { SelectionView, type PathFiller } from './smallbodies/SelectionView';
@@ -84,13 +85,17 @@ if (link.paused) time.paused = true;
 
 // --- Renderer, camera, controls ----------------------------------------------------------
 const app = document.getElementById('app')!;
-const renderer = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+// No canvas MSAA: the scene is drawn into the HDR target (multisampled there); the canvas only
+// receives the final full-screen pass.
+const renderer = new WebGLRenderer({ antialias: !PostPipeline.supported() || new URLSearchParams(location.search).has('nopost'), logarithmicDepthBuffer: true });
 const pixelRatio = Math.min(window.devicePixelRatio, 2);
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
 app.append(renderer.domElement);
 
+const noPost = new URLSearchParams(location.search).has('nopost'); // dev: compare without the HDR pass
+const post = new PostPipeline(renderer, noPost);
 const benchParam = new URLSearchParams(location.search).get('bench');
 const bench = benchParam !== null ? new FrameBench(renderer, Number(benchParam) || 20) : null;
 
@@ -760,6 +765,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  post.setSize();
   labelRenderer.setSize(window.innerWidth, window.innerHeight);
 });
 
@@ -857,7 +863,7 @@ function frame(): void {
 
   // 4. Render.
   bench?.begin();
-  renderer.render(scene, camera);
+  post.render(scene, camera);
   bench?.end();
   labelRenderer.render(scene, camera);
   rig.afterRender();
