@@ -6,8 +6,13 @@
 #   2. fetches up to 200 not-yet-fetched weekly windows from Space-Track GP_HISTORY (newest first,
 #      one request every 3 s: under Space-Track's 30/minute and 300/hour limits), then
 #   3. uploads the store if it changed.
-# The first full backfill takes about 6 hourly runs; afterwards runs only add the new catalog.
-# When the backfill completes, a deploy is started so the site gets the snapshots.
+# The first full backfill takes about 6 hourly runs; when it completes, a deploy is started so the
+# site gets the snapshots. After that the schedule still fires hourly, but a run does real work
+# only about once a week (a few seconds otherwise): a small status.json next to the store says
+# whether a backfill is pending and when the last full run was. Steady state: one Space-Track
+# request a week (the week that has just become two weeks old).
+#
+# Cost: Actions minutes on GitHub-hosted runners are free for public repositories.
 #
 # Needs the repository secrets SPACETRACK_IDENTITY and SPACETRACK_PASSWORD (a Space-Track.org
 # account). Without them, step 2 is skipped.
@@ -38,13 +43,33 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       CATALOG_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/satellites/catalog.json.gz
     steps:
+      - name: Anything to do?
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          status=$(gh release download sat-history --repo "${{ github.repository }}" --pattern status.json --output - 2>/dev/null || echo '{}')
+          run=$(echo "$status" | python3 -c '
+          import json, sys, datetime as dt
+          s = json.load(sys.stdin)
+          if s.get("remaining", 1) > 0 or "generated" not in s:
+              print("true")  # backfill pending (or no status yet)
+          else:
+              age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(s["generated"].replace("Z", "+00:00"))
+              print("true" if age > dt.timedelta(days=6, hours=20) else "false")  # weekly once complete
+          ')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ "$run" = true ] || echo "Backfill complete and the last full run is under a week old: nothing to do."
+
       - uses: actions/checkout@v5
+        if: steps.gate.outputs.run == 'true'
 
       - uses: actions/setup-python@v6
+        if: steps.gate.outputs.run == 'true'
         with:
           python-version: '3.12'
 
       - name: Fetch the store
+        if: steps.gate.outputs.run == 'true'
         run: |
           gh release view sat-history >/dev/null 2>&1 || gh release create sat-history --prerelease \
             --title "Satellite element history (data)" \
@@ -55,6 +80,7 @@ jobs:
 
       - name: Merge the current catalog and backfill from Space-Track
         id: backfill
+        if: steps.gate.outputs.run == 'true'
         env:
           SPACETRACK_IDENTITY: ${{ secrets.SPACETRACK_IDENTITY }}
           SPACETRACK_PASSWORD: ${{ secrets.SPACETRACK_PASSWORD }}
@@ -63,15 +89,17 @@ jobs:
           max="${{ inputs.max_requests || '200' }}"
           [ "$max" -gt 250 ] && max=250
           python3 tools/build_sat_history.py backfill --catalog "$CATALOG_URL" --max-requests "$max"
-          python3 tools/build_sat_history.py status
+          python3 tools/build_sat_history.py status --json data/sat_history/status.json
 
-      - name: Upload the store
+      - name: Upload the store and status
+        if: steps.gate.outputs.run == 'true'
         run: |
           if sha256sum --check --status before.sha 2>/dev/null; then
             echo "Store unchanged."
           else
             gh release upload sat-history data/sat_history/store.json.gz --clobber
           fi
+          gh release upload sat-history data/sat_history/status.json --clobber
 
       - name: Deploy once the backfill is complete
         if: steps.backfill.outputs.finished == 'true'

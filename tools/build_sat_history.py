@@ -38,7 +38,7 @@ Usage:
   python3 tools/build_sat_history.py backfill [--max-requests 200]
   python3 tools/build_sat_history.py update [--catalog PATH_OR_URL]
   python3 tools/build_sat_history.py snapshots
-  python3 tools/build_sat_history.py status
+  python3 tools/build_sat_history.py status [--json data/sat_history/status.json]
 
 Python >= 3.9, standard library only.
 """
@@ -352,11 +352,18 @@ def cmd_snapshots(_args: argparse.Namespace) -> None:
     print(f"snapshots: {len(weeks):,} weeks, {len(objs):,} objects, {total / 1e6:.1f} MB")
 
 
-def cmd_status(_args: argparse.Namespace) -> None:
+def cmd_status(args: argparse.Namespace) -> None:
     store = load_store()
     sets = sum(len(v) for v in store["objects"].values())
     left = len(sample_weeks(time.time() / 86400.0 + UNIX_EPOCH_JD, set(store["windows"])))
     print(f"store: {len(store['objects']):,} objects, {sets:,} element sets, {len(store['windows']):,} weeks fetched, {left:,} to go")
+    if getattr(args, "json", None):
+        # Small file kept next to the store, so the workflow can see whether a backfill is pending
+        # without downloading the store.
+        Path(args.json).write_text(json.dumps({
+            "remaining": left, "windows": len(store["windows"]), "objects": len(store["objects"]),
+            "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }), encoding="utf-8")
 
 
 def main() -> None:
@@ -368,7 +375,8 @@ def main() -> None:
     u = sub.add_parser("update")
     u.add_argument("--catalog", default=str(CATALOG))
     sub.add_parser("snapshots")
-    sub.add_parser("status")
+    stp = sub.add_parser("status")
+    stp.add_argument("--json", help="also write a small status file here")
     args = ap.parse_args()
     {"backfill": cmd_backfill, "update": cmd_update, "snapshots": cmd_snapshots, "status": cmd_status}[args.cmd](args)
 
