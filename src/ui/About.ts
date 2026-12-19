@@ -55,6 +55,12 @@ export class AboutDialog {
           ${a('https://maps.jpl.nasa.gov/', 'JPL Solar System Simulator')} (unimaged areas filled with a neutral tone).</li>
         <li>Phobos and Deimos shapes: Ernst et al. (2023), via the
           ${a('https://sbmt.jhuapl.edu/shared-files/', 'JHU/APL Small Body Mapping Tool')}.</li>
+        <li>Milky Way: ${a('https://svs.gsfc.nasa.gov/4851/', 'NASA/Goddard Scientific Visualization Studio, Deep Star Maps 2020')}
+          (Ernie Wright; from Hipparcos-2, Tycho-2 and Gaia DR2), stretched for display.</li>
+        <li>Stars: ${a('https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=I/311', 'Hipparcos, the New Reduction')}
+          (van Leeuwen 2007, ESA), all stars brighter than magnitude 8.5, via VizieR (CDS, Strasbourg).</li>
+        <li>Asteroid composition: spectral types and albedos from the JPL Small-Body Database; elsewhere the belt's
+          compositional gradient (DeMeo &amp; Carry 2014).</li>
         <li>Short descriptions in the panels: opening sentences of the linked
           ${a('https://en.wikipedia.org/', 'Wikipedia')} articles,
           ${a('https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0')}.</li>

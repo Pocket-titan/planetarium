@@ -10,6 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "data:asteroids": "python3 tools/build_asteroids.py",
+    "data:sky": "uv run --with numpy --with pillow --with OpenEXR python tools/build_sky.py",
     "data:comets": "python3 tools/build_comets.py",
     "data:satellites": "python3 tools/build_satellites.py",
     "data": "npm run data:ephemeris && npm run data:moons && npm run data:missions && npm run data:summaries && npm run data:asteroids && npm run data:comets && npm run data:satellites",

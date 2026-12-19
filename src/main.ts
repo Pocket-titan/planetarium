@@ -22,7 +22,7 @@ import { SAT_CATEGORIES, SAT_CATEGORY_INDEX } from './satellites/categories';
 import { SatelliteLayer, temeToEcliptic } from './satellites/SatelliteLayer';
 import { BodyView } from './scene/BodyView';
 import { CameraRig } from './scene/CameraRig';
-import { createStarfield } from './scene/Starfield';
+import { Sky } from './scene/Sky';
 import { AsteroidLayer, type AsteroidInfo } from './smallbodies/AsteroidLayer';
 import { CLASS_CODES, CLASS_NAMES, groupOfClass } from './smallbodies/classes';
 import { COMET_CLASS_NAMES, COMET_COLOR, CometLayer } from './smallbodies/CometLayer';
@@ -117,8 +117,9 @@ controls.maxDistance = 2e10;
 controls.minDistance = 0.001;
 
 const scene = new Scene();
-const stars = createStarfield();
-scene.add(stars);
+const sky = new Sky(base, pixelRatio);
+scene.add(sky.milkyWay);
+sky.loadStars().then((stars) => scene.add(stars), (err) => console.warn('[sky]', err));
 const sunLight = new PointLight(0xffffff, 3.3, 0, 0); // no falloff: keep outer planets visible
 scene.add(sunLight);
 scene.add(new AmbientLight(0xffffff, 0.12));
