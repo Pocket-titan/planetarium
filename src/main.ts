@@ -837,7 +837,7 @@ function frame(): void {
   const h = renderer.domElement.clientHeight;
   for (const [, b] of runtime) {
     const parent = b.view.def.parent ? rt(b.view.def.parent).state : sunState;
-    b.view.update({ state: b.state, parentState: parent, orientation: b.orientation, origin }, camera, h);
+    b.view.update({ state: b.state, parentState: parent, orientation: b.orientation, origin, sunPos: rt('sun').state.pos }, camera, h);
   }
   const viewScale = rig.distance(targetPosition);
   asteroids.setOrigin(origin, viewScale);

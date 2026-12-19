@@ -10,6 +10,10 @@
   Downloaded via Wikimedia Commons (File:Solarsystemscope texture 2k *.jpg); moon, mercury and mars re-encoded
   at lower JPEG quality to keep them under ~550 kB.
 
+- `earth_night.jpg` (city lights), `earth_clouds.jpg` (cloud cover, stored as greyscale) — Solar System Scope
+  2k textures (based on NASA Black Marble / Blue Marble), **CC BY 4.0**, via Wikimedia Commons
+  (File:Solarsystemscope texture 2k earth nightmap.jpg / earth clouds.jpg); re-encoded.
+
 - `moons/*.jpg` — Caltech/JPL/USGS global mosaics from Voyager (Jupiter's, Saturn's, Uranus' moons, Triton) and
   Viking (Phobos, Deimos), 1440×720, via JPL's Solar System Simulator texture library
   (https://maps.jpl.nasa.gov/). NASA/JPL/USGS imagery. Voyager 2 saw only the southern hemispheres of the

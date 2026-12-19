@@ -48,7 +48,7 @@ export class AboutDialog {
       <h3>Textures</h3>
       <ul>
         <li>Earth: ${a('https://visibleearth.nasa.gov/images/57752', 'NASA Visible Earth, Blue Marble')} (public domain).</li>
-        <li>Moon, Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune:
+        <li>Moon, Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune, Earth's night lights and clouds:
           ${a('https://www.solarsystemscope.com/textures/', 'Solar System Scope')}, licensed
           ${a('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')} (resized and re-encoded).</li>
         <li>Moons: Caltech/JPL/USGS Voyager and Viking global mosaics, via

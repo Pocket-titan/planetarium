@@ -94,7 +94,7 @@ const surfaceFragment = /* glsl */ `
     float detail = 0.35 * cellLayer(p, 18.0, t * 0.08, pixel, 0.0) + 0.45 * cellLayer(p, 140.0, t * 0.3, pixel, 1.0);
     // A few faint spots: low-frequency noise peaks, kept to mid latitudes.
     float spotN = fbm(p * 5.0 + 11.0 + vec3(t * 0.004));
-    float spot = smoothstep(0.42, 0.55, spotN) * smoothstep(0.75, 0.3, abs(p.y));
+    float spot = smoothstep(0.42, 0.55, spotN) * (1.0 - smoothstep(0.3, 0.75, abs(p.y)));
 
     float heat = 0.86 + 0.1 * mottle + 0.2 * detail;
     heat *= 1.0 - 0.75 * spot;

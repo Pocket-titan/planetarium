@@ -28,6 +28,7 @@ import type { Orientation, State } from '../ephemeris/types';
 import { DEG } from '../math/constants';
 import { osculatingEllipse } from '../math/kepler';
 import { makeSunSurfaceMaterial, SunCorona } from './sunMaterial';
+import { hasDetails, type Lighting, PlanetDetails } from './planetDetails';
 
 const ORBIT_MAX_POINTS = 1024;
 const _basis = new Matrix4();
@@ -43,6 +44,8 @@ export interface BodyFrame {
   orientation: Orientation;
   /** Current floating origin (world km). */
   origin: Vector3;
+  /** The Sun's heliocentric position (for lighting details). */
+  sunPos: Vector3;
 }
 
 /**
@@ -64,6 +67,10 @@ export class BodyView {
   /** The Sun's animated corona (null for every other body). */
   private readonly corona: SunCorona | null = null;
   private readonly sunMaterial: ShaderMaterial | null = null;
+
+  /** Night lights, clouds, atmosphere rims, ring shadows (see planetDetails.ts). */
+  private readonly details: PlanetDetails | null = null;
+  private readonly lighting: Lighting = { sunDir: new Vector3(1, 0, 0), center: new Vector3(), north: new Vector3(0, 0, 1) };
 
   /** Starts the texture download (set until it has been called). */
   private loadTexture: (() => void) | null = null;
@@ -111,7 +118,19 @@ export class BodyView {
       this.corona = new SunCorona(def.radiusKm);
       this.root.add(this.corona.mesh); // in root, not `oriented`: it turns to face the camera
     }
-    if (def.rings) this.oriented.add(makeRings(def.rings.innerKm, def.rings.outerKm, color));
+    const rings = def.rings ? makeRings(def.rings.innerKm, def.rings.outerKm, color) : null;
+    if (rings) this.oriented.add(rings);
+    if (!isSun && hasDetails(def.id, !!rings)) {
+      this.details = new PlanetDetails(
+        def.id,
+        def.radiusKm,
+        mesh as Mesh<SphereGeometry, MeshStandardMaterial>,
+        this.oriented,
+        this.lighting,
+        import.meta.env.BASE_URL,
+        rings && def.rings ? { mesh: rings, innerKm: def.rings.innerKm, outerKm: def.rings.outerKm } : null,
+      );
+    }
 
     if (def.parent) {
       this.orbitPositions = new Float32Array(ORBIT_MAX_POINTS * 3);
@@ -143,8 +162,13 @@ export class BodyView {
   }
 
   update(frame: BodyFrame, camera: PerspectiveCamera, viewportHeight: number): void {
-    const { state, parentState, orientation, origin } = frame;
+    const { state, parentState, orientation, origin, sunPos } = frame;
     this.root.position.subVectors(state.pos, origin);
+    if (this.details) {
+      this.lighting.sunDir.subVectors(sunPos, state.pos).normalize();
+      this.lighting.center.copy(this.root.position);
+      this.lighting.north.copy(orientation.north);
+    }
 
     // three.js spheres: local +Y = north pole, +X = 0° longitude, −Z = 90°E (equirectangular UVs).
     _east.crossVectors(orientation.north, orientation.meridian);
@@ -167,6 +191,7 @@ export class BodyView {
     // Once the sphere is a few pixels wide the marker dot only gets in the way.
     this.dotEl.style.visibility = this.pixelRadius > 3 ? 'hidden' : 'visible';
     if (this.loadTexture && this.pixelRadius > 6) this.loadTexture();
+    this.details?.update(this.pixelRadius);
     if (this.corona && this.sunMaterial) {
       const t = performance.now() / 1000;
       this.sunMaterial.uniforms.uTime.value = t;
