@@ -6,8 +6,10 @@
 #   2. fetches up to 200 not-yet-fetched weekly windows from Space-Track GP_HISTORY (newest first,
 #      one request every 3 s: under Space-Track's 30/minute and 300/hour limits), then
 #   3. uploads the store if it changed.
-# The first full backfill takes about 6 hourly runs; when it completes, a deploy is started so the
-# site gets the snapshots. After that the schedule still fires hourly, but a run does real work
+# The first full backfill takes about 6 runs, an hour apart: while weeks remain, a run waits until
+# 62 minutes after it started and then starts the next one itself (GitHub's cron is unreliable for
+# new schedules; this keeps runs at least an hour apart, so at most 200 requests per hour). When it
+# completes, a deploy is started so the site gets the snapshots. After that the schedule still fires hourly, but a run does real work
 # only about once a week (a few seconds otherwise): a small status.json next to the store says
 # whether a backfill is pending and when the last full run was. Steady state: one Space-Track
 # request a week (the week that has just become two weeks old).
@@ -38,7 +40,7 @@ concurrency:
 jobs:
   history:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 80 # ~15 min of work, then waiting out the hour before starting the next run
     env:
       GH_TOKEN: ${{ github.token }}
       CATALOG_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/satellites/catalog.json.gz
@@ -46,6 +48,7 @@ jobs:
       - name: Anything to do?
         id: gate
         run: |
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           status=$(gh release download sat-history --repo "${{ github.repository }}" --pattern status.json --output - 2>/dev/null || echo '{}')
           run=$(echo "$status" | python3 -c '
@@ -104,3 +107,10 @@ jobs:
       - name: Deploy once the backfill is complete
         if: steps.backfill.outputs.finished == 'true'
         run: gh workflow run deploy.yml
+
+      - name: Continue the backfill an hour after this run started
+        if: steps.gate.outputs.run == 'true' && steps.backfill.outputs.remaining != '' && steps.backfill.outputs.remaining != '0'
+        run: |
+          wait=$(( ${{ steps.gate.outputs.started }} + 62 * 60 - $(date +%s) ))
+          [ "$wait" -gt 0 ] && echo "Waiting ${wait}s (Space-Track: at most 300 requests per hour)" && sleep "$wait"
+          gh workflow run sat-history.yml
