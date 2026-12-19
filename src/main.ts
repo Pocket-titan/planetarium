@@ -96,6 +96,8 @@ app.append(renderer.domElement);
 
 const noPost = new URLSearchParams(location.search).has('nopost'); // dev: compare without the HDR pass
 const post = new PostPipeline(renderer, noPost);
+/** Strength of the asteroid glow layer (zoomed out). */
+const GLOW_GAIN = 0.08;
 const benchParam = new URLSearchParams(location.search).get('bench');
 const bench = benchParam !== null ? new FrameBench(renderer, Number(benchParam) || 20) : null;
 
@@ -861,7 +863,10 @@ function frame(): void {
 
   declutter();
 
-  // 4. Render.
+  // 4. Render. The asteroid glow (see PostPipeline) is full from ~2 AU out and gone inside ~0.2 AU,
+  // where the belt is no longer one band but individual points around the camera.
+  post.glowSource = asteroids.group;
+  post.glowStrength = GLOW_GAIN * Math.min(1, Math.max(0, Math.log10(viewScale / (0.2 * AU_KM))));
   bench?.begin();
   post.render(scene, camera);
   bench?.end();
