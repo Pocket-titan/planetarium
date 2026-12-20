@@ -12,6 +12,8 @@ export interface LearnCallbacks {
   /** The active event's explanation was closed. */
   onCloseEvent(): void;
   onGuide(id: GuideId, on: boolean): void;
+  /** Enter or leave the view from Earth. */
+  onSkyView(on: boolean): void;
 }
 
 export type GuideId = 'ecliptic' | 'equatorial' | 'galactic' | 'earth-axis';
@@ -70,6 +72,8 @@ export class LearnPanel {
         <div class="learn-events"></div>
         <div class="learn-heading">Guides</div>
         <div class="learn-guides"></div>
+        <button class="learn-sky" title="Stand at Earth’s centre and look out: the Sun moving along the ecliptic, the planets’ loops, the sky grids. Drag to look around, scroll to zoom, Esc to leave.">View the sky from Earth</button>
+        <div class="learn-sky-hint" hidden>Drag to look around · scroll to zoom · Esc to leave</div>
       </div>`;
     this.active = this.el.querySelector('.learn-active')!;
     const toggle = this.el.querySelector<HTMLButtonElement>('.learn-toggle')!;
@@ -111,7 +115,22 @@ export class LearnPanel {
       lab.querySelector('input')!.addEventListener('change', (ev) => cb.onGuide(g.id, (ev.target as HTMLInputElement).checked));
       guides.append(lab);
     }
+    this.skyButton = this.el.querySelector<HTMLButtonElement>('.learn-sky')!;
+    this.skyHint = this.el.querySelector<HTMLElement>('.learn-sky-hint')!;
+    this.skyButton.addEventListener('click', () => cb.onSkyView(!this.skyOn));
     parent.append(this.el);
+  }
+
+  private readonly skyButton: HTMLButtonElement;
+  private readonly skyHint: HTMLElement;
+  private skyOn = false;
+
+  /** Reflect the sky-view state (it can also be left by focusing something or Esc). */
+  setSkyView(on: boolean): void {
+    this.skyOn = on;
+    this.skyButton.textContent = on ? 'Leave the view from Earth' : 'View the sky from Earth';
+    this.skyButton.classList.toggle('active', on);
+    this.skyHint.hidden = !on;
   }
 
   private setOpen(open: boolean): void {

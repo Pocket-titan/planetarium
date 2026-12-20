@@ -22,8 +22,14 @@ export class AboutDialog {
         Positions are computed from published orbits, not animated by hand.
       </p>
       <p class="muted">
+        <b>Learn</b> (left, under Reset): jump to equinoxes, solstices, eclipses, oppositions and conjunctions,
+        each framed with a short explanation; show the ecliptic, the celestial equator with its RA/Dec grid,
+        and the galactic plane; or stand at Earth’s centre and watch the sky. Event times are computed with
+        ${a('https://github.com/cosinekitty/astronomy', 'Astronomy Engine')}.
+      </p>
+      <p class="muted">
         Keys: <b>/</b> search · <b>Space</b> pause · <b>← →</b> or <b>[ ]</b> slower / faster (slowing down past
-        real time runs backwards) · <b>N</b> now · <b>W A S D</b> move the view (Shift: faster; click the body to recentre) · <b>0–9</b> Sun…Pluto · <b>Esc</b> clear selection. The address bar always
+        real time runs backwards) · <b>N</b> now · <b>W A S D</b> move the view (Shift: faster; click the body to recentre) · <b>0–9</b> Sun…Pluto · <b>Esc</b> clear selection or leave the view from Earth. The address bar
         holds a link to the current view.
       </p>
 

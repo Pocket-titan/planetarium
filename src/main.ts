@@ -1,13 +1,15 @@
 import { Guides } from './learn/Guides';
 import { helioEcliptic, type EventHit, type EventType } from './learn/events';
 import { EclipseShadow } from './scene/eclipseShadow';
-import type { Material } from 'three';
 import { LearnPanel } from './ui/LearnPanel';
 import { RINGS } from './scene/rings';
 import {
   AmbientLight,
+  type Material,
+  Matrix4,
   PerspectiveCamera,
   PointLight,
+  Quaternion,
   Scene,
   SRGBColorSpace,
   Timer,
@@ -44,7 +46,7 @@ import { MINOR_MOON_COLOR, MinorMoonLayer } from './smallbodies/MinorMoonLayer';
 import { SelectionView, type PathFiller } from './smallbodies/SelectionView';
 import { jdTdb, tdbSecondsPastJ2000 } from './ephemeris/timescales';
 import { DEFAULT_PRESET_INDEX, formatSimTime, parseSimTime, TimeController, utcMs } from './time/TimeController';
-import { AsteroidPanel } from './ui/AsteroidPanel';
+import { AsteroidPanel, LIMIT_MAG } from './ui/AsteroidPanel';
 import { formatDistance, formatPeriod, Hud, type MissionItem, type MissionPanelData, type PanelData } from './ui/Hud';
 import { normalizeName, matchScore } from './ui/fuzzy';
 import { GoToBox, type GoToResult } from './ui/GoToBox';
@@ -378,6 +380,7 @@ function defaultViewDistance(key: TargetKey): number {
  * mission without a trajectory, the body it was shown at) closes that mission.
  */
 function focusOn(key: TargetKey, distance?: number, keepMission = false, force = false, dir: Vector3 | null = null): void {
+  if (skyView) exitSkyView(false);
   if (!keepMission && missionIndex !== null && key !== missionAnchor) closeMission(false);
   if (!isSmall(key)) clearSelection(); // clicking a planet replaces a small-object selection
   closedPanelFor = null; // choosing a target again brings its panel back
@@ -425,6 +428,7 @@ const hud = new Hud(
       time.paused = false;
       if (missionIndex !== null) closeMission(false);
       clearSelection();
+      exitSkyView(false);
       focusOn('sun', HOME_DISTANCE, false, true, HOME_DIR); // the opening view
       learn.clearActive(true);
       closedPanelFor = 'sun'; // Reset shows the overview, not the Sun's panel
@@ -496,6 +500,7 @@ const learn = new LearnPanel(document.querySelector<HTMLElement>('.hud-left')!, 
     guides.overlay = 'none';
     eventPlanet = null;
   },
+  onSkyView: (on) => (on ? enterSkyView() : exitSkyView()),
   onGuide: (id, on) => {
     if (id === 'ecliptic') guides.showEcliptic = on;
     else if (id === 'equatorial') guides.showEquatorial = on;
@@ -529,6 +534,95 @@ function updateLearn(o: Vector3): void {
 }
 const tmpA = new Vector3();
 const tmpB = new Vector3();
+
+// --- View from Earth: the camera at Earth's centre, looking out at the sky ----------------------
+// Drag turns the view (ecliptic north stays up), the wheel zooms (field of view). Earth and its
+// satellites are hidden; focusing anything, the panel button or Esc leaves.
+let skyView = false;
+let satellitesWereVisible = true;
+const skyLook = new Quaternion();
+const SKY_FOV = { min: 1, max: 100, normal: camera.fov };
+const SKY_LIMIT_MAG = 11;
+
+function skyForward(out = new Vector3()): Vector3 {
+  return out.set(0, 0, -1).applyQuaternion(skyLook);
+}
+
+function enterSkyView(): void {
+  if (skyView) return;
+  if (missionIndex !== null) closeMission(false);
+  clearSelection();
+  const earth = rt('earth');
+  // Look towards what was in view (the focused target), or the Sun when that was Earth itself.
+  const toward = rig.focus !== 'earth' ? targetPosition(rig.focus) : rt('sun').state.pos;
+  const dir = new Vector3().subVectors(toward, earth.state.pos).normalize();
+  const m = new Matrix4().lookAt(new Vector3(), dir, camera.up);
+  skyLook.setFromRotationMatrix(m);
+  skyView = true;
+  rig.focus = 'earth';
+  hud.setFocus('earth');
+  closedPanelFor = 'earth';
+  controls.enabled = false;
+  earth.view.root.visible = false;
+  satellitesWereVisible = satellites.group.visible;
+  satellites.setVisible(false);
+  // From Earth, only the brightest asteroids and comets (binocular range), not the whole catalog.
+  asteroids.setLimitMag(SKY_LIMIT_MAG);
+  comets.setLimitMag(SKY_LIMIT_MAG);
+  learn.setSkyView(true);
+}
+
+/** Leave the sky view; unless `fly` is false, back out above Earth looking the same way. */
+function exitSkyView(fly = true): void {
+  if (!skyView) return;
+  skyView = false;
+  camera.fov = SKY_FOV.normal;
+  camera.updateProjectionMatrix();
+  rt('earth').view.root.visible = true;
+  satellites.setVisible(satellitesWereVisible);
+  asteroids.setLimitMag(LIMIT_MAG);
+  comets.setLimitMag(LIMIT_MAG);
+  learn.setSkyView(false);
+  const fwd = skyForward();
+  const earthPos = rt('earth').state.pos;
+  rig.world.copy(earthPos).addScaledVector(fwd, -BODY_BY_ID.earth.radiusKm * 1.2);
+  rig.offset.subVectors(rig.world, earthPos);
+  camera.position.copy(rig.offset);
+  camera.quaternion.copy(skyLook);
+  controls.enabled = true;
+  if (fly) focusOn('earth', defaultViewDistance('earth'), false, true, fwd.negate());
+}
+
+{
+  const el = renderer.domElement;
+  let dragging = false;
+  let last = new Vector2();
+  el.addEventListener('pointerdown', (ev) => {
+    if (!skyView) return;
+    dragging = true;
+    last.set(ev.clientX, ev.clientY);
+  });
+  window.addEventListener('pointerup', () => (dragging = false));
+  window.addEventListener('pointermove', (ev) => {
+    if (!skyView || !dragging) return;
+    const k = ((camera.fov * Math.PI) / 180) / el.clientHeight; // the sky follows the pointer
+    const dx = (ev.clientX - last.x) * k, dy = (ev.clientY - last.y) * k;
+    last = new Vector2(ev.clientX, ev.clientY);
+    skyLook.premultiply(new Quaternion().setFromAxisAngle(camera.up, dx));
+    const pitched = skyLook.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), dy));
+    if (Math.abs(new Vector3(0, 0, -1).applyQuaternion(pitched).dot(camera.up)) < 0.995) skyLook.copy(pitched);
+  });
+  el.addEventListener(
+    'wheel',
+    (ev) => {
+      if (!skyView) return;
+      ev.preventDefault();
+      camera.fov = Math.min(SKY_FOV.max, Math.max(SKY_FOV.min, camera.fov * Math.exp(ev.deltaY * 0.0015)));
+      camera.updateProjectionMatrix();
+    },
+    { passive: false },
+  );
+}
 
 const layers = new LayersPanel(app);
 // Phones and small-memory devices start with the brighter ~500k asteroids (8 MB instead of 26 MB,
@@ -796,7 +890,8 @@ window.addEventListener('keydown', (ev) => {
       if (selected) focusOn(selected);
       break;
     case 'Escape':
-      if (selected || missionIndex === null) clearSelection();
+      if (skyView && !selected) exitSkyView();
+      else if (selected || missionIndex === null) clearSelection();
       else closeMission();
       break;
     case '/':
@@ -962,8 +1057,16 @@ function frame(): void {
   smallCache.clear();
 
   // 2. Camera: the floating origin is the camera's own world position.
-  applyPanKeys(dt);
-  rig.update(dt, targetPosition);
+  if (skyView) {
+    rig.world.copy(rt('earth').state.pos);
+    rig.offset.set(0, 0, 0);
+    camera.position.set(0, 0, 0);
+    camera.quaternion.copy(skyLook);
+    camera.updateMatrixWorld();
+  } else {
+    applyPanKeys(dt);
+    rig.update(dt, targetPosition);
+  }
   origin.copy(rig.world);
 
   // 3. Place everything relative to the origin.
@@ -972,7 +1075,7 @@ function frame(): void {
     const parent = b.view.def.parent ? rt(b.view.def.parent).state : sunState;
     b.view.update({ state: b.state, parentState: parent, orientation: b.orientation, origin, sunPos: rt('sun').state.pos, days: frameJdTdb - 2451545.0 }, camera, h);
   }
-  const viewScale = rig.distance(targetPosition);
+  const viewScale = skyView ? AU_KM : rig.distance(targetPosition); // from Earth: the belt as a background
   asteroids.setOrigin(origin, viewScale);
   comets.update(frameJdTdb, origin, origin, viewScale);
   satellites.update(t, tmpR.subVectors(rt('earth').state.pos, origin));
@@ -1002,7 +1105,7 @@ function frame(): void {
   // 4. Render. The asteroid glow (see PostPipeline) is full from ~2 AU out and gone inside ~0.2 AU,
   // where the belt is no longer one band but individual points around the camera.
   post.glowSource = asteroids.group;
-  post.glowStrength = GLOW_GAIN * Math.min(1, Math.max(0, Math.log10(viewScale / (0.2 * AU_KM))));
+  post.glowStrength = skyView ? 0 : GLOW_GAIN * Math.min(1, Math.max(0, Math.log10(viewScale / (0.2 * AU_KM))));
   bench?.begin();
   post.render(scene, camera);
   bench?.end();

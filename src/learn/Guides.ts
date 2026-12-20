@@ -415,7 +415,7 @@ export class Guides {
     // Equatorial frame of date: Earth's axis (precessing) and the March equinox direction, where
     // the celestial equator crosses the ecliptic going north.
     const pole = f.earthNorth;
-    const equinox = new Vector3().crossVectors(Z, pole).normalize();
+    const equinox = new Vector3().crossVectors(pole, Z).normalize(); // +x at J2000
 
     this.ecliptic.visible = this.eclipticSky.visible = this.showEcliptic;
     if (this.showEcliptic) this.ecliptic.update(sun, Z, 3 * AU_KM);
