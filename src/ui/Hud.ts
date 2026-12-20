@@ -236,10 +236,17 @@ export class Hud {
   }
 
   /** @param info the info panel's content, or null to hide it */
+  private dateText = '';
+  private rateText = '';
+
   update(_dt: number, info: PanelData | null): void {
     const t = this.time;
     const dateText = formatSimTime(t.timeMs, precisionForRate(t.rate));
-    if (this.dateEl.textContent !== dateText) this.dateEl.textContent = dateText;
+    if (dateText !== this.dateText) {
+      // " UTC" in its own span: phones hide it to keep the clock narrow.
+      this.dateText = dateText;
+      this.dateEl.innerHTML = dateText.replace(/ UTC$/, '<span class="utc"> UTC</span>');
+    }
     const icon = t.paused ? 'play' : 'pause';
     if (icon !== this.pauseIcon) {
       this.pauseIcon = icon;
@@ -255,8 +262,11 @@ export class Hud {
     if (t.hitLimit || t.timeMs <= t.range.minMs || t.timeMs >= t.range.maxMs) warn = 'Reached the edge of the supported range (1550–2650)';
     const [source, note] = this.ephemerisNote(t.targetMs ?? t.timeMs);
     if (!warn && !t.seeking) warn = note;
-    const rateText = `${t.paused ? `Paused (${t.rateLabel()})` : t.rateLabel()} · ${source}`;
-    if (this.rateEl.textContent !== rateText) this.rateEl.textContent = rateText;
+    const rateText = `${t.paused ? `Paused (${t.rateLabel()})` : t.rateLabel()}<span class="rate-source"> · ${source}</span>`;
+    if (rateText !== this.rateText) {
+      this.rateText = rateText; // the ephemeris source is hidden on phones
+      this.rateEl.innerHTML = rateText;
+    }
     if (this.warnEl.textContent !== warn) this.warnEl.textContent = warn;
 
     this.infoPanel.hidden = !info;

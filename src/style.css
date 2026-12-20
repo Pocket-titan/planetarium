@@ -114,6 +114,8 @@ button.active { border-color: var(--accent); color: #fff; background: rgba(127, 
 .info-title::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--body-color); }
 .info-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; font-variant-numeric: tabular-nums; }
 .info-row span:first-child { color: var(--muted); }
+/* Values stay on one line ("1998-067A" would break at the hyphen); the label wraps instead. */
+.info-row span:last-child { white-space: nowrap; text-align: right; }
 .info-sub { color: var(--muted); font-size: 12px; font-weight: 600; margin-top: 8px; }
 
 .hud-controls { bottom: 14px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 8px; }
@@ -255,13 +257,16 @@ dialog.about .about-close { position: sticky; top: 0; float: right; background: 
 .mission-label .name { color: #ffd59a; }
 
 @media (max-width: 900px) {
+  :root { --clock-w: 138px; }
   /* Search across the top; under it on the left the clock, Layers and Reset; panels on the right. */
   .hud-goto { top: 10px; left: 10px; right: 10px; transform: none; width: auto; }
   .hud-goto input { padding: 6px 8px; }
-  .hud-clock { top: 66px; left: 10px; width: auto; padding: 6px 9px; }
-  .hud-clock .date { font-size: 15px; }
-  .hud-clock .rate { font-size: 11px; }
-  .hud-clock .warn { font-size: 11px; max-width: 170px; }
+  /* The clock is narrow (no "UTC", no ephemeris name) so the info panel fits beside it. */
+  .hud-clock { top: 66px; left: 10px; width: var(--clock-w); padding: 6px 8px; }
+  .hud-clock .date { font-size: 13.5px; white-space: nowrap; }
+  .hud-clock .utc, .hud-clock .rate-source { display: none; }
+  .hud-clock .rate { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hud-clock .warn { font-size: 11px; }
   .hud-layers { top: 123px; left: 10px; right: auto; bottom: auto; width: min(280px, calc(100vw - 20px)); max-height: calc(100vh - 230px); min-height: 0; z-index: 3; }
   .hud-layers .layers-toggle { display: block; width: 100%; margin-bottom: 8px; }
   .hud-layers.collapsed { width: auto; padding: 0; overflow: visible; }
@@ -270,8 +275,8 @@ dialog.about .about-close { position: sticky; top: 0; float: right; background: 
   .hud-left { top: 162px; left: 10px; width: auto; }
   .hud-left .hud-bodies { display: none; }
   .reset-btn { min-width: 76px; padding: 6px 10px; font-size: 13px; }
-  .hud-right { top: 123px; right: 10px; flex-direction: column; align-items: flex-end; gap: 8px; }
-  .hud-right > .hud { width: min(270px, calc(100vw - 110px)); max-height: 32vh; font-size: 12px; padding: 8px 10px; }
+  .hud-right { top: 66px; right: 10px; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .hud-right > .hud { width: min(300px, calc(100vw - 28px - var(--clock-w))); max-height: 40vh; font-size: 12px; padding: 8px 10px; }
   .hud-right > .hud-mission { margin-top: 0; max-height: 23vh; }
   .info-title { font-size: 14px; }
   .mission-list { max-height: 120px; }
