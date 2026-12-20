@@ -597,16 +597,38 @@ async function currentLink(): Promise<string> {
     paused: time.paused,
     distanceKm: rig.restingDistance(targetPosition),
   });
-  return `${location.origin}${location.pathname}?${qs}`;
+  return `${location.origin}${location.pathname}?${qs}${DEV_PARAMS}`;
 }
 
-// Keep the address bar pointing at the current view, so copying it shares what's on screen.
-let lastLink = '';
-setInterval(async () => {
+/** Developer switches survive the address-bar updates (they are not part of a shared view). */
+const DEV_PARAMS = (() => {
+  const q = new URLSearchParams(location.search);
+  const keep = new URLSearchParams();
+  for (const k of ['nopost', 'bench']) if (q.has(k)) keep.set(k, q.get(k) ?? '');
+  const s = keep.toString().replace(/=(&|$)/g, '$1');
+  return s ? `&${s}` : '';
+})();
+
+/*
+ * Keep the address bar pointing at the current view, so copying it shares what's on screen, but
+ * without rewriting it every few seconds while time runs (that made it impossible to select).
+ * The URL is written when the view changes (focus, speed, pause, distance; while playing, the
+ * time alone doesn't count), and refreshed with the current time the moment the page loses the
+ * pointer or focus: on the way to the address bar, a share menu or another app.
+ */
+let lastKey = '';
+async function syncLink(force: boolean): Promise<void> {
   const url = await currentLink();
-  if (url !== lastLink && url !== location.href) history.replaceState(null, '', url);
-  lastLink = url;
-}, 2000);
+  const key = time.paused ? url : url.replace(/([?&])t=[^&]*/, '$1');
+  if ((force || key !== lastKey) && url !== location.href) history.replaceState(null, '', url);
+  lastKey = key;
+}
+setInterval(() => void syncLink(false), 1000);
+window.addEventListener('blur', () => void syncLink(true));
+document.documentElement.addEventListener('mouseleave', () => void syncLink(true));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) void syncLink(true);
+});
 
 new AboutDialog(app);
 
