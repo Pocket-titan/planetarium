@@ -254,7 +254,37 @@ dialog.about .about-close { position: sticky; top: 0; float: right; background: 
 .mission-actions button:first-child { flex: 1; }
 .mission-label .name { color: #ffd59a; }
 
+/* Learn panel (left column, under Reset) */
+.learn-panel { width: 304px; padding: 0; max-height: max(160px, calc(100vh - 560px)); min-height: 0; overflow-y: auto; }
+.learn-panel .learn-toggle { width: 150px; border: none; background: none; padding: 7px 12px; font-size: 13px; text-align: center; }
+.learn-panel.collapsed { overflow: visible; max-height: none; }
+.learn-panel.collapsed:not(.has-active) { width: 150px; }
+.learn-panel.collapsed .learn-content { display: none; }
+.learn-panel:not(.collapsed) .learn-toggle { color: #fff; }
+.learn-content { padding: 0 12px 10px; }
+.learn-heading { color: var(--muted); font-size: 12px; margin: 8px 0 4px; display: flex; justify-content: space-between; }
+.learn-hint { font-size: 11px; opacity: 0.8; }
+.learn-group { color: var(--muted); font-size: 11px; margin: 7px 0 3px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.8; }
+.learn-row { display: grid; grid-template-columns: 1fr auto auto; gap: 4px; align-items: center; margin: 2px 0; }
+.learn-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.learn-date { font-size: 11px; padding: 2px 5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.learn-date:disabled { opacity: 0.4; cursor: default; }
+.learn-guide { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 3px 0; cursor: pointer; }
+.learn-guide .swatch { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+.learn-active { position: relative; margin: 0 12px 10px; padding: 8px 10px; border: 1px solid rgba(127, 178, 255, 0.35); border-radius: 8px; background: rgba(127, 178, 255, 0.07); }
+.learn-active-title { font-weight: 600; padding-right: 18px; }
+.learn-active-when { color: var(--muted); font-size: 11px; margin: 2px 0 5px; font-variant-numeric: tabular-nums; }
+.learn-explain { font-size: 12px; line-height: 1.45; -webkit-user-select: text; user-select: text; }
+.learn-close { position: absolute; top: 4px; right: 4px; border: none; background: none; padding: 0 6px; font-size: 16px; color: var(--muted); }
+.guide-label { font-size: 11px; color: var(--muted); opacity: 0.85; white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px #000; }
+.guide-pole { font-weight: 700; font-size: 12px; }
+
 @media (max-width: 900px) {
+  .learn-panel { width: min(300px, calc(100vw - 20px)); max-height: calc(100vh - 330px); }
+  .hud-left { align-items: flex-start; }
+  .learn-panel .learn-toggle, .learn-panel.collapsed:not(.has-active) { width: auto; min-width: 76px; }
+  .learn-explain { max-height: 22vh; overflow-y: auto; }
+  .learn-panel .learn-toggle { padding: 6px 10px; }
   /* Search across the top; under it on the left the clock, Layers and Reset; panels on the right. */
   .hud-goto { top: 10px; left: 10px; right: 10px; transform: none; width: auto; }
   .hud-goto input { padding: 6px 8px; }

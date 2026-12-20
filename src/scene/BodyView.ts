@@ -74,7 +74,9 @@ export class BodyView {
   private readonly sunMaterial: ShaderMaterial | null = null;
 
   /** Night lights, clouds, atmosphere rims, ring shadows (see planetDetails.ts). */
-  private readonly details: PlanetDetails | null = null;
+  readonly details: PlanetDetails | null = null;
+  /** The body's sphere (its material can be patched, e.g. for eclipse shadows). */
+  readonly surface: Mesh;
   private readonly rings: ReturnType<typeof makeRings> | null = null;
   private readonly lighting: Lighting = { sunDir: new Vector3(1, 0, 0), center: new Vector3(), north: new Vector3(0, 0, 1) };
 
@@ -115,6 +117,7 @@ export class BodyView {
       else material.color.set(color);
     }
     const mesh = new Mesh(geometry, material);
+    this.surface = mesh;
     mesh.name = def.name;
     this.oriented.add(mesh);
     const occluder = new Mesh(geometry, DEPTH_ONLY);

@@ -1,3 +1,8 @@
+import { Guides } from './learn/Guides';
+import { helioEcliptic, type EventHit, type EventType } from './learn/events';
+import { EclipseShadow } from './scene/eclipseShadow';
+import type { Material } from 'three';
+import { LearnPanel } from './ui/LearnPanel';
 import { RINGS } from './scene/rings';
 import {
   AmbientLight,
@@ -421,6 +426,7 @@ const hud = new Hud(
       if (missionIndex !== null) closeMission(false);
       clearSelection();
       focusOn('sun', HOME_DISTANCE, false, true, HOME_DIR); // the opening view
+      learn.clearActive(true);
       closedPanelFor = 'sun'; // Reset shows the overview, not the Sun's panel
     },
     onClosePanel: () => {
@@ -433,6 +439,94 @@ const hud = new Hud(
 );
 hud.setFocus(rig.focus);
 if (!isSmall(rig.focus)) rt(rig.focus).view.setFocused(true);
+
+// --- Learn: events, guides, eclipse shadows ------------------------------------------------
+const guides = new Guides();
+scene.add(guides.group);
+const earthEclipse = new EclipseShadow(BODY_BY_ID.moon.radiusKm, false); // the Moon's shadow on Earth
+const moonEclipse = new EclipseShadow(BODY_BY_ID.earth.radiusKm, true); // Earth's shadow on the Moon
+earthEclipse.patch(rt('earth').view.surface.material as Material);
+moonEclipse.patch(rt('moon').view.surface.material as Material);
+const earthDetails = rt('earth').view.details;
+if (earthDetails) earthDetails.onCloudMaterial = (m) => earthEclipse.patch(m);
+let eventPlanet: BodyId | null = null;
+
+function goToEvent(type: EventType, hit: EventHit): void {
+  time.seek(hit.ms);
+  time.paused = true;
+  const v = type.view;
+  guides.overlay = v.kind;
+  eventPlanet = v.kind === 'alignment' ? v.planet : null;
+  const Z = new Vector3(0, 0, 1);
+  const e = helioEcliptic('earth', hit.ms);
+  const earthDir = new Vector3(e.x, e.y, e.z).normalize(); // Sun → Earth
+  const R = (id: BodyId) => BODY_BY_ID[id].radiusKm;
+  if (v.kind === 'season') {
+    // From the side, perpendicular to the sunlight: the tilt and the day–night line both show.
+    const side = new Vector3().crossVectors(Z, earthDir).normalize();
+    focusOn('earth', R('earth') * 5.5, false, true, side.addScaledVector(earthDir, -0.45).addScaledVector(Z, 0.2).normalize());
+  } else if (v.kind === 'apsis') {
+    focusOn('sun', 2.4 * AU_KM, false, true, new Vector3(-earthDir.x * 0.45, -earthDir.y * 0.45, 1).normalize());
+  } else if (v.kind === 'solar-eclipse') {
+    // Looking down the Moon's shadow, 25° off its axis: the dark spot near the middle of the disc
+    // and the shadow cones converging on it.
+    const m = helioEcliptic('moon', hit.ms);
+    const toMoon = new Vector3(m.x - e.x, m.y - e.y, m.z - e.z).normalize();
+    const side = new Vector3().crossVectors(Z, toMoon).normalize();
+    focusOn('earth', R('earth') * 4.5, false, true, toMoon.multiplyScalar(Math.cos(0.44)).addScaledVector(side, Math.sin(0.44)).addScaledVector(Z, 0.1).normalize());
+  } else if (v.kind === 'lunar-eclipse') {
+    const m = helioEcliptic('moon', hit.ms);
+    // 60° off the shadow's axis, well outside the cones: the Moon's Earth-facing side in the shadow,
+    // and the umbra and penumbra around it.
+    const toEarth = new Vector3(e.x - m.x, e.y - m.y, e.z - m.z).normalize();
+    const side = new Vector3().crossVectors(Z, toEarth).normalize();
+    focusOn('moon', R('moon') * 30, false, true, toEarth.multiplyScalar(0.5).addScaledVector(side, 0.866).addScaledVector(Z, 0.15).normalize());
+  } else {
+    // Top-down, the Sun–Earth–planet line across the view.
+    const p = helioEcliptic(v.planet, hit.ms);
+    const reach = Math.max(Math.hypot(p.x, p.y, p.z), 1);
+    const across = new Vector3().crossVectors(Z, earthDir).normalize();
+    focusOn('sun', reach * AU_KM * 2.2, false, true, Z.clone().addScaledVector(across, 0.35).normalize());
+  }
+}
+
+const learn = new LearnPanel(document.querySelector<HTMLElement>('.hud-left')!, {
+  onEvent: goToEvent,
+  onCloseEvent: () => {
+    guides.overlay = 'none';
+    eventPlanet = null;
+  },
+  onGuide: (id, on) => {
+    if (id === 'ecliptic') guides.showEcliptic = on;
+    else guides.showEarthAxis = on;
+  },
+});
+
+let learnTick = 0;
+function updateLearn(o: Vector3): void {
+  const sun = rt('sun').state.pos, earth = rt('earth').state, moon = rt('moon').state;
+  earthEclipse.update(tmpA.subVectors(sun, o), tmpB.subVectors(moon.pos, o));
+  earthEclipse.marked = guides.overlay === 'solar-eclipse';
+  moonEclipse.marked = guides.overlay === 'lunar-eclipse';
+  moonEclipse.update(tmpA.subVectors(sun, o), tmpB.subVectors(earth.pos, o));
+  guides.update({
+    origin: o,
+    sun,
+    earth: earth.pos,
+    earthNorth: rt('earth').orientation.north,
+    earthRadiusKm: BODY_BY_ID.earth.radiusKm,
+    moon: moon.pos,
+    moonRadiusKm: BODY_BY_ID.moon.radiusKm,
+    sunRadiusKm: BODY_BY_ID.sun.radiusKm,
+    planet: eventPlanet ? rt(eventPlanet).state.pos : null,
+  });
+  if (performance.now() - learnTick > 250) {
+    learnTick = performance.now();
+    learn.update(time.timeMs);
+  }
+}
+const tmpA = new Vector3();
+const tmpB = new Vector3();
 
 const layers = new LayersPanel(app);
 // Phones and small-memory devices start with the brighter ~500k asteroids (8 MB instead of 26 MB,
@@ -899,6 +993,7 @@ function frame(): void {
     missionView.update(frameJdTdb - J2000_JD, launched ? craft : null, tmpR.subVectors(rt(craft.center).state.pos, origin), origin);
   }
   sunLight.position.subVectors(rt('sun').state.pos, origin);
+  updateLearn(origin);
 
   declutter();
 

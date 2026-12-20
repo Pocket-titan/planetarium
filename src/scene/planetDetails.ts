@@ -60,6 +60,8 @@ export class PlanetDetails {
   private readonly view = { center: new Vector3(), sun: new Vector3(), north: new Vector3() };
   private loadExtras: (() => void) | null = null;
   private readonly giant: IceGiant | null = null;
+  /** Called with Earth's cloud material once it exists (to add eclipse shadows to it). */
+  onCloudMaterial: ((m: MeshStandardMaterial) => void) | null = null;
 
   constructor(
     readonly id: BodyId,
@@ -157,7 +159,9 @@ export class PlanetDetails {
       material.emissiveMap = tex;
       material.emissive.set('#ffd9a0');
       material.emissiveIntensity = 3.2;
-      material.onBeforeCompile = (shader) => {
+      const prev = material.onBeforeCompile;
+      material.onBeforeCompile = (shader, renderer) => {
+        prev.call(material, shader, renderer);
         shader.uniforms.uSunView = sun;
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', '#include <common>\nuniform vec3 uSunView;')
@@ -176,6 +180,7 @@ export class PlanetDetails {
         new MeshStandardMaterial({ color: new Color(0.7, 0.7, 0.7), alphaMap: tex, opacity: 0.8, transparent: true, depthWrite: false, roughness: 1, metalness: 0 }),
       );
       clouds.renderOrder = 1;
+      this.onCloudMaterial?.(clouds.material);
       this.oriented.add(clouds);
     });
   }
