@@ -98,19 +98,29 @@ def build_milky_way() -> None:
     else:
         rgb = np.stack([np.asarray(channels[c].pixels, dtype=np.float32) for c in ("R", "G", "B")], axis=-1)
     rgb = np.nan_to_num(np.maximum(rgb, 0))
-    lum = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
-    # Display stretch, kept gentle (a backdrop, not a poster): a soft toe instead of a hard black
-    # point removes most of the grainy all-sky glow without crushing the dark lanes; the white point
-    # sits above the core so it isn't clipped; a mild asinh curve and slight desaturation keep the
-    # contrast between core, disc and dust lanes moderate.
-    toe = float(np.percentile(lum, 40))
-    white = float(np.percentile(lum, 99.97))
-    l = np.maximum(lum, 1e-12)
-    lt = np.maximum(l - toe, 0) + toe * np.clip(l / toe, 0, 1) ** 3 * 0.25  # soft toe
-    x = rgb * (lt / l)[..., None] / white
-    out = np.arcsinh(x * 12.0) / np.arcsinh(12.0)  # log-like: compresses the core, lifts lanes and disc
-    grey = out @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
-    out = grey[..., None] + (out - grey[..., None]) * 0.75
+    W = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    lum = rgb @ W
+    # Display stretch, final on screen (the sky shader draws it at intensity 1):
+    # - White balance: the source's disc is strongly red (old stars, dust reddening). Gains bring
+    #   the bright disc (90–99.9th percentile) to a near-neutral, faintly warm white.
+    # - Colour fades out in the dim parts: reddened lane edges at low brightness otherwise read as
+    #   brown. Full saturation (0.4 of the white-balanced colour) only in the bright core.
+    # - A soft toe removes the grainy all-sky glow; a mild asinh curve (k = 4) keeps the core's
+    #   structure instead of flattening it, with the brightest part at ~92% white.
+    a, b = np.percentile(lum, [90, 99.9])
+    m = (lum >= a) & (lum < b)
+    mean = rgb[m].mean(0)
+    gains = np.array([1.06, 1.0, 0.92], dtype=np.float32) / (mean / (mean @ W))
+    rgb = rgb * gains
+    l = np.maximum(rgb @ W, 1e-12)
+    toe = float(np.percentile(l, 55))
+    white = float(np.percentile(l, 99.95))
+    lt = np.maximum(l - toe, 0) + toe * np.clip(l / toe, 0, 1) ** 3 * 0.15  # soft toe
+    k, peak, sat = 4.0, 0.92, 0.4
+    y = np.arcsinh(lt / white * k) / np.arcsinh(k) * peak
+    chroma = rgb / l[..., None]
+    s = sat * np.clip(y / peak, 0, 1) ** 0.7
+    out = y[..., None] * (1 + (chroma - 1) * s[..., None])
     img = Image.fromarray((np.clip(out, 0, 1) * 255).round().astype(np.uint8), "RGB")
     OUT.mkdir(parents=True, exist_ok=True)
     img.save(OUT / "milkyway.jpg", quality=86, optimize=True, progressive=True)

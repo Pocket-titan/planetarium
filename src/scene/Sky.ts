@@ -86,7 +86,7 @@ export class Sky {
     private readonly base: string,
     private readonly pixelRatio: number,
     /** Milky Way brightness (it is a backdrop, not the subject). */
-    intensity = 0.42,
+    intensity = 1.0, // the map is stretched for display in tools/build_sky.py
   ) {
     this.skyMaterial = new ShaderMaterial({
       uniforms: { tMap: { value: null }, uIntensity: { value: 0 }, uCosEps: { value: Math.cos(EPS) }, uSinEps: { value: Math.sin(EPS) } },
