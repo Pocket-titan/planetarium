@@ -14,10 +14,27 @@ export interface LearnCallbacks {
   onGuide(id: GuideId, on: boolean): void;
 }
 
-export type GuideId = 'ecliptic' | 'earth-axis';
+export type GuideId = 'ecliptic' | 'equatorial' | 'galactic' | 'earth-axis';
 
 const GUIDES: { id: GuideId; label: string; swatch: string; title: string }[] = [
-  { id: 'ecliptic', label: 'Ecliptic plane', swatch: '#6f9dff', title: 'The plane of Earth’s orbit, with its axis and poles' },
+  {
+    id: 'ecliptic',
+    label: 'Ecliptic',
+    swatch: '#6f9dff',
+    title: 'The plane of Earth’s orbit (through the Sun), its axis and poles, and its circle on the sky: the Sun’s yearly path among the stars. Ecliptic coordinates: longitude along it, latitude from it.',
+  },
+  {
+    id: 'equatorial',
+    label: 'Celestial equator · RA/Dec',
+    swatch: '#ffb454',
+    title: 'Earth’s equator extended into space, its poles (Polaris marked) and the right ascension / declination grid of date. Where it crosses the ecliptic are the equinox points. Earth’s axis precesses, so the grid slowly turns against the stars (one circuit in ~26,000 years).',
+  },
+  {
+    id: 'galactic',
+    label: 'Galactic plane',
+    swatch: '#d78bff',
+    title: 'The plane of the Milky Way (through the Sun), its poles and the direction of the Galactic centre. Tilted about 60° to the ecliptic.',
+  },
   { id: 'earth-axis', label: 'Earth’s axis', swatch: '#ffe2b8', title: 'Earth’s rotation axis; dashed: the ecliptic’s north, 23.4° away' },
 ];
 

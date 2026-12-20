@@ -498,6 +498,8 @@ const learn = new LearnPanel(document.querySelector<HTMLElement>('.hud-left')!, 
   },
   onGuide: (id, on) => {
     if (id === 'ecliptic') guides.showEcliptic = on;
+    else if (id === 'equatorial') guides.showEquatorial = on;
+    else if (id === 'galactic') guides.showGalactic = on;
     else guides.showEarthAxis = on;
   },
 });

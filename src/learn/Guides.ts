@@ -9,6 +9,7 @@ import {
   Line,
   LineBasicMaterial,
   LineSegments,
+  Matrix4,
   Mesh,
   ShaderMaterial,
   Vector3,
@@ -72,37 +73,37 @@ const planeFragment = /* glsl */ `
   uniform vec3 uColor;
   uniform float uAu;
   uniform float uOpacity;
+  uniform float uRings;
   varying vec2 vLocal;
   void main() {
     #include <logdepthbuf_fragment>
     float r = length(vLocal) / uAu;
-    float fill = 0.05 * (1.0 - smoothstep(${PLANE_RADIUS_AU * 0.6}.0, ${PLANE_RADIUS_AU}.0, r));
+    float fill = 0.06 * (1.0 - smoothstep(${PLANE_RADIUS_AU * 0.6}.0, ${PLANE_RADIUS_AU}.0, r));
     // Faint distance circles: every AU out to 5, then every 10 AU.
     float ring = r < 5.5 ? floor(r + 0.5) : floor(r / 10.0 + 0.5) * 10.0;
     float w = fwidth(r) * 1.2;
     float line = ring > 0.0 ? 1.0 - smoothstep(0.0, w, abs(r - ring)) : 0.0;
     line *= 0.14 * (1.0 - smoothstep(${PLANE_RADIUS_AU * 0.6}.0, ${PLANE_RADIUS_AU}.0, r));
-    float a = (fill + line) * uOpacity;
+    float a = (fill + line * uRings) * uOpacity;
     gl_FragColor = vec4(uColor * a, a);
   }
 `;
 
-/** A reference plane (disc through the Sun) with its axis and pole labels. */
+/** A reference plane (a faint disc with distance circles) and its axis, centred on a point. */
 class ReferencePlane {
   readonly group = new Group();
   private readonly disc: Mesh;
   private readonly axis: Line;
-  private readonly north: CSS2DObject;
-  private readonly south: CSS2DObject;
-  private readonly normal: Vector3;
+  private readonly normal = new Vector3(0, 0, 1);
+  private static readonly Z = new Vector3(0, 0, 1);
 
-  constructor(color: string, normal: Vector3, northText: string, southText: string) {
-    this.normal = normal.clone().normalize();
+  /** `rings`: faint distance circles (AU) on the plane. */
+  constructor(color: string, rings: boolean) {
     const c = new Color(color);
     this.disc = new Mesh(
       new CircleGeometry(PLANE_RADIUS_AU * AU_KM, 256),
       new ShaderMaterial({
-        uniforms: { uColor: { value: c }, uAu: { value: AU_KM }, uOpacity: { value: 1 } },
+        uniforms: { uColor: { value: c }, uAu: { value: AU_KM }, uOpacity: { value: 1 }, uRings: { value: rings ? 1 : 0 } },
         vertexShader: planeVertex,
         fragmentShader: planeFragment,
         transparent: true,
@@ -111,35 +112,121 @@ class ReferencePlane {
         blending: AdditiveBlending,
       }),
     );
-    // Circle lies in local XY; turn local +Z onto the normal.
-    this.disc.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), this.normal);
     this.disc.frustumCulled = false;
     this.disc.renderOrder = 4;
-    const g = lineGeometry(2);
-    this.axis = new Line(g, new LineBasicMaterial({ color: c, transparent: true, opacity: 0.55, depthWrite: false }));
+    this.axis = new Line(lineGeometry(2), new LineBasicMaterial({ color: c, transparent: true, opacity: 0.55, depthWrite: false }));
     this.axis.frustumCulled = false;
-    this.north = label(northText);
-    this.south = label(southText);
-    this.north.element.style.color = color;
-    this.south.element.style.color = color;
-    this.group.add(this.disc, this.axis, this.north, this.south);
+    this.group.add(this.disc, this.axis);
   }
 
-  update(center: Vector3, axisHalfKm: number): void {
+  /** `normal` (unit, world) can change over time (precession). */
+  update(center: Vector3, normal: Vector3, axisHalfKm: number): void {
+    if (!this.normal.equals(normal)) {
+      this.normal.copy(normal);
+      this.disc.quaternion.setFromUnitVectors(ReferencePlane.Z, normal); // circle lies in local XY
+    }
     this.disc.position.copy(center);
     const p = this.axis.geometry.getAttribute('position') as BufferAttribute;
     const n = this.normal;
     p.setXYZ(0, center.x - n.x * axisHalfKm, center.y - n.y * axisHalfKm, center.z - n.z * axisHalfKm);
     p.setXYZ(1, center.x + n.x * axisHalfKm, center.y + n.y * axisHalfKm, center.z + n.z * axisHalfKm);
     p.needsUpdate = true;
-    this.north.position.copy(n).multiplyScalar(axisHalfKm * 1.04).add(center);
-    this.south.position.copy(n).multiplyScalar(-axisHalfKm * 1.04).add(center);
   }
 
   set visible(v: boolean) {
     this.group.visible = v;
   }
 }
+
+/** Radius of the sky sphere the coordinate grids are drawn on (km, around the camera). */
+const SKY_R = 1e11;
+
+/**
+ * A coordinate system drawn on the sky (directions, at infinity): its great circle, optional
+ * latitude/longitude grid, and labelled points. Built in a local frame (x = longitude 0,
+ * z = north pole) and turned into place each frame, so it can precess.
+ */
+class SkyFrame {
+  readonly group = new Group();
+  private readonly frame = new Group();
+  private readonly basis = new Matrix4();
+
+  constructor(color: string, opts: { grid?: { lonStepDeg: number; latStepDeg: number }; labels: { text: string; lonDeg: number; latDeg: number; cls?: string }[] }) {
+    const c = new Color(color);
+    const circle = (latDeg: number, lonFrom = 0, lonTo = 360, steps = 360): number[] => {
+      const out: number[] = [];
+      const lat = (latDeg * Math.PI) / 180;
+      for (let i = 0; i < steps; i++) {
+        for (const k of [i, i + 1]) {
+          const lon = ((lonFrom + ((lonTo - lonFrom) * k) / steps) * Math.PI) / 180;
+          out.push(Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat));
+        }
+      }
+      return out;
+    };
+    const meridian = (lonDeg: number): number[] => {
+      const out: number[] = [];
+      const lon = (lonDeg * Math.PI) / 180;
+      const steps = 80;
+      for (let i = 0; i < steps; i++) {
+        for (const k of [i, i + 1]) {
+          const lat = ((-80 + (160 * k) / steps) * Math.PI) / 180;
+          out.push(Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat));
+        }
+      }
+      return out;
+    };
+    const segs = (pts: number[], strength: number) => {
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(new Float32Array(pts.map((v) => v * SKY_R)), 3));
+      // Drawn like the stars: in the opaque pass, before the bodies (which cover it), added light.
+      const m = new LineBasicMaterial({ color: c.clone().multiplyScalar(strength), transparent: false, depthTest: false, depthWrite: false, blending: AdditiveBlending });
+      const l = new LineSegments(g, m);
+      l.frustumCulled = false;
+      l.renderOrder = -1;
+      return l;
+    };
+    this.frame.add(segs(circle(0), 0.75));
+    if (opts.grid) {
+      const pts: number[] = [];
+      for (let lat = -90 + opts.grid.latStepDeg; lat < 90; lat += opts.grid.latStepDeg) if (lat !== 0) pts.push(...circle(lat));
+      for (let lon = 0; lon < 360; lon += opts.grid.lonStepDeg) pts.push(...meridian(lon));
+      this.frame.add(segs(pts, 0.28));
+    }
+    for (const l of opts.labels) {
+      const o = label(l.text, l.cls);
+      o.element.style.color = color;
+      const lat = (l.latDeg * Math.PI) / 180, lon = (l.lonDeg * Math.PI) / 180;
+      o.position.set(Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)).multiplyScalar(SKY_R);
+      this.frame.add(o);
+    }
+    this.group.add(this.frame);
+  }
+
+  /** x: direction of longitude 0, z: north pole (unit, world). The frame sits on the camera. */
+  orient(x: Vector3, z: Vector3): void {
+    const y = new Vector3().crossVectors(z, x);
+    this.basis.makeBasis(x, y, z);
+    this.frame.quaternion.setFromRotationMatrix(this.basis);
+  }
+
+  set visible(v: boolean) {
+    this.group.visible = v;
+  }
+}
+
+/** Equatorial J2000 (RA, Dec in degrees) → unit vector in the J2000 ecliptic frame. */
+function eqToEcl(raDeg: number, decDeg: number): Vector3 {
+  const ra = (raDeg * Math.PI) / 180, dec = (decDeg * Math.PI) / 180;
+  const e = (23.4392911 * Math.PI) / 180;
+  const x = Math.cos(dec) * Math.cos(ra), y = Math.cos(dec) * Math.sin(ra), z = Math.sin(dec);
+  return new Vector3(x, y * Math.cos(e) + z * Math.sin(e), -y * Math.sin(e) + z * Math.cos(e));
+}
+
+/** Galactic frame (IAU 1958, J2000 values): north galactic pole and the centre (l = 0, b = 0). */
+const GAL_NORTH = eqToEcl(192.85948, 27.12825);
+const GAL_CENTER = eqToEcl(266.405, -28.93617);
+GAL_CENTER.addScaledVector(GAL_NORTH, -GAL_CENTER.dot(GAL_NORTH)).normalize();
 
 /** Shadow cone (umbra) and frustum (penumbra) behind an occluding sphere. */
 class ShadowCones {
@@ -236,9 +323,50 @@ class ShadowCones {
   }
 }
 
+export const EQUATORIAL_COLOR = '#ffb454';
+export const GALACTIC_COLOR = '#d78bff';
+
 export class Guides {
   readonly group = new Group();
-  private readonly ecliptic = new ReferencePlane(ECLIPTIC_COLOR, new Vector3(0, 0, 1), 'Ecliptic north pole', 'Ecliptic south pole');
+  private readonly ecliptic = new ReferencePlane(ECLIPTIC_COLOR, true);
+  private readonly equatorial = new ReferencePlane(EQUATORIAL_COLOR, false);
+  private readonly galactic = new ReferencePlane(GALACTIC_COLOR, false);
+  private readonly eclipticSky = new SkyFrame(ECLIPTIC_COLOR, {
+    labels: [
+      { text: 'Ecliptic north pole', lonDeg: 0, latDeg: 90 },
+      { text: 'Ecliptic south pole', lonDeg: 0, latDeg: -90 },
+      { text: 'Ecliptic', lonDeg: 135, latDeg: 1.5 },
+      { text: 'Ecliptic', lonDeg: 315, latDeg: 1.5 },
+    ],
+  });
+  private readonly equatorialSky = new SkyFrame(EQUATORIAL_COLOR, {
+    grid: { lonStepDeg: 30, latStepDeg: 30 },
+    labels: [
+      { text: 'North celestial pole', lonDeg: 0, latDeg: 90 },
+      { text: 'South celestial pole', lonDeg: 0, latDeg: -90 },
+      { text: '♈\uFE0E March equinox · RA 0h', lonDeg: 0, latDeg: 0, cls: 'guide-key' },
+      { text: '6h', lonDeg: 90, latDeg: 0 },
+      { text: '♎\uFE0E September equinox · 12h', lonDeg: 180, latDeg: 0, cls: 'guide-key' },
+      { text: '18h', lonDeg: 270, latDeg: 0 },
+      { text: 'Dec +30°', lonDeg: 45, latDeg: 30 },
+      { text: 'Dec +60°', lonDeg: 45, latDeg: 60 },
+      { text: 'Dec −30°', lonDeg: 45, latDeg: -30 },
+      { text: 'Dec −60°', lonDeg: 45, latDeg: -60 },
+      { text: 'Celestial equator', lonDeg: 135, latDeg: 1.5 },
+    ],
+  });
+  private readonly galacticSky = new SkyFrame(GALACTIC_COLOR, {
+    labels: [
+      { text: 'Galactic centre', lonDeg: 0, latDeg: 0, cls: 'guide-key' },
+      { text: 'Galactic north pole', lonDeg: 0, latDeg: 90 },
+      { text: 'Galactic south pole', lonDeg: 0, latDeg: -90 },
+      { text: 'Galactic equator', lonDeg: 120, latDeg: 1.5 },
+    ],
+  });
+  /** Where the ecliptic and the (Earth-centred) equatorial plane cross: the line of equinoxes. */
+  private readonly equinoxLine: Line;
+  private readonly equinoxLabels = [label('♈\uFE0E March equinox direction', 'guide-key'), label('♎\uFE0E September equinox direction', 'guide-key')];
+  private readonly polaris = label('Polaris', 'guide-star');
   private readonly earthAxis = new Group();
   private readonly axisLine: Line;
   private readonly eclNormal: LineSegments;
@@ -248,6 +376,8 @@ export class Guides {
   private readonly align: Line;
 
   showEcliptic = false;
+  showEquatorial = false;
+  showGalactic = false;
   showEarthAxis = false;
   overlay: Overlay = 'none';
 
@@ -260,20 +390,55 @@ export class Guides {
     this.axisS.element.style.color = AXIS_COLOR;
     this.earthAxis.add(this.axisLine, this.eclNormal, this.axisN, this.axisS);
     this.align = new Line(lineGeometry(3), new LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false }));
-    for (const o of [this.axisLine, this.eclNormal, this.align]) {
+    this.equinoxLine = new Line(lineGeometry(2), new LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, depthWrite: false }));
+    for (const o of [this.axisLine, this.eclNormal, this.align, this.equinoxLine]) {
       o.frustumCulled = false;
       o.renderOrder = 4;
     }
-    this.group.add(this.ecliptic.group, this.earthAxis, this.shadows.group, this.align);
+    this.polaris.element.style.color = EQUATORIAL_COLOR;
+    this.polaris.position.copy(eqToEcl(37.954, 89.264)).multiplyScalar(SKY_R);
+    this.galacticSky.orient(GAL_CENTER, GAL_NORTH);
+    this.eclipticSky.orient(new Vector3(1, 0, 0), new Vector3(0, 0, 1));
+    this.group.add(
+      this.ecliptic.group, this.equatorial.group, this.galactic.group,
+      this.eclipticSky.group, this.equatorialSky.group, this.galacticSky.group,
+      this.equinoxLine, ...this.equinoxLabels, this.polaris,
+      this.earthAxis, this.shadows.group, this.align,
+    );
   }
 
   update(f: GuideFrame): void {
     const sun = new Vector3().subVectors(f.sun, f.origin);
     const earth = new Vector3().subVectors(f.earth, f.origin);
     const moon = new Vector3().subVectors(f.moon, f.origin);
+    const Z = new Vector3(0, 0, 1);
+    // Equatorial frame of date: Earth's axis (precessing) and the March equinox direction, where
+    // the celestial equator crosses the ecliptic going north.
+    const pole = f.earthNorth;
+    const equinox = new Vector3().crossVectors(Z, pole).normalize();
 
-    this.ecliptic.visible = this.showEcliptic;
-    if (this.showEcliptic) this.ecliptic.update(sun, 3 * AU_KM);
+    this.ecliptic.visible = this.eclipticSky.visible = this.showEcliptic;
+    if (this.showEcliptic) this.ecliptic.update(sun, Z, 3 * AU_KM);
+    this.equatorial.visible = this.equatorialSky.visible = this.polaris.visible = this.showEquatorial;
+    if (this.showEquatorial) {
+      this.equatorial.update(earth, pole, 3 * AU_KM); // Earth's equator, extended
+      this.equatorialSky.orient(equinox, pole);
+    }
+    this.galactic.visible = this.galacticSky.visible = this.showGalactic;
+    if (this.showGalactic) this.galactic.update(sun, GAL_NORTH, 3 * AU_KM);
+
+    const both = this.showEcliptic && this.showEquatorial;
+    this.equinoxLine.visible = both;
+    for (const l of this.equinoxLabels) l.visible = both;
+    if (both) {
+      const L = 2.2 * AU_KM;
+      const p = this.equinoxLine.geometry.getAttribute('position') as BufferAttribute;
+      p.setXYZ(0, earth.x - equinox.x * L, earth.y - equinox.y * L, earth.z - equinox.z * L);
+      p.setXYZ(1, earth.x + equinox.x * L, earth.y + equinox.y * L, earth.z + equinox.z * L);
+      p.needsUpdate = true;
+      this.equinoxLabels[0].position.copy(equinox).multiplyScalar(L * 1.05).add(earth);
+      this.equinoxLabels[1].position.copy(equinox).multiplyScalar(-L * 1.05).add(earth);
+    }
 
     const axisOn = this.showEarthAxis || this.overlay === 'season';
     this.earthAxis.visible = axisOn;

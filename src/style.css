@@ -278,6 +278,8 @@ dialog.about .about-close { position: sticky; top: 0; float: right; background: 
 .learn-close { position: absolute; top: 4px; right: 4px; border: none; background: none; padding: 0 6px; font-size: 16px; color: var(--muted); }
 .guide-label { font-size: 11px; color: var(--muted); opacity: 0.85; white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px #000; }
 .guide-pole { font-weight: 700; font-size: 12px; }
+.guide-key { font-weight: 600; opacity: 1; }
+.guide-star { font-style: italic; }
 
 @media (max-width: 900px) {
   .learn-panel { width: min(300px, calc(100vw - 20px)); max-height: calc(100vh - 330px); }
