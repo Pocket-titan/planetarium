@@ -3,20 +3,20 @@ export const CLASS_CODES = ['AST', 'IEO', 'ATE', 'APO', 'AMO', 'MCA', 'IMB', 'MB
 export type ClassCode = (typeof CLASS_CODES)[number];
 
 export const CLASS_NAMES: Record<ClassCode, string> = {
-  AST: 'Asteroid (other)',
-  IEO: 'Atira (NEO)',
-  ATE: 'Aten (NEO)',
-  APO: 'Apollo (NEO)',
-  AMO: 'Amor (NEO)',
-  MCA: 'Mars-crosser',
-  IMB: 'Inner main belt',
-  MBA: 'Main belt',
-  OMB: 'Outer main belt',
-  TJN: 'Jupiter Trojan',
+  AST: 'Asteroid (other orbit)',
+  IEO: 'Atira asteroid (near-Earth)',
+  ATE: 'Aten asteroid (near-Earth)',
+  APO: 'Apollo asteroid (near-Earth)',
+  AMO: 'Amor asteroid (near-Earth)',
+  MCA: 'Mars-crossing asteroid',
+  IMB: 'Inner main-belt asteroid',
+  MBA: 'Main-belt asteroid',
+  OMB: 'Outer main-belt asteroid',
+  TJN: 'Jupiter trojan',
   CEN: 'Centaur',
   TNO: 'Trans-Neptunian object',
-  PAA: 'Parabolic',
-  HYA: 'Hyperbolic',
+  PAA: 'Object on a parabolic orbit',
+  HYA: 'Object on a hyperbolic orbit',
 };
 
 export interface ClassGroup {
@@ -28,13 +28,13 @@ export interface ClassGroup {
 
 /** Display groups: one colour + one toggle each. */
 export const CLASS_GROUPS: ClassGroup[] = [
-  { id: 'neo', name: 'Near-Earth', codes: ['IEO', 'ATE', 'APO', 'AMO'], color: '#ff5b4d' },
-  { id: 'mca', name: 'Mars-crossers', codes: ['MCA'], color: '#ffa24a' },
-  { id: 'mb', name: 'Main belt', codes: ['IMB', 'MBA', 'OMB'], color: '#8aa6dc' },
-  { id: 'tjn', name: 'Jupiter Trojans', codes: ['TJN'], color: '#6fdc8c' },
+  { id: 'neo', name: 'Near-Earth asteroids', codes: ['IEO', 'ATE', 'APO', 'AMO'], color: '#ff5b4d' },
+  { id: 'mca', name: 'Mars-crossing asteroids', codes: ['MCA'], color: '#ffa24a' },
+  { id: 'mb', name: 'Main-belt asteroids', codes: ['IMB', 'MBA', 'OMB'], color: '#8aa6dc' },
+  { id: 'tjn', name: 'Jupiter trojans', codes: ['TJN'], color: '#6fdc8c' },
   { id: 'cen', name: 'Centaurs', codes: ['CEN'], color: '#d38cff' },
-  { id: 'tno', name: 'Trans-Neptunian', codes: ['TNO'], color: '#4fd1d9' },
-  { id: 'other', name: 'Other', codes: ['AST', 'PAA', 'HYA'], color: '#b5b5b5' },
+  { id: 'tno', name: 'Trans-Neptunian objects', codes: ['TNO'], color: '#4fd1d9' },
+  { id: 'other', name: 'Other asteroids', codes: ['AST', 'PAA', 'HYA'], color: '#b5b5b5' },
 ];
 
 export function groupOfClass(classIndex: number): ClassGroup {
