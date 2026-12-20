@@ -4,8 +4,7 @@
   (https://visibleearth.nasa.gov/view.php?id=57752). Public domain (NASA). Downloaded as a 3840×1920
   scaled copy via Wikimedia Commons (File:Land_shallow_topo_2048.jpg).
 
-- `mercury.jpg`, `venus.jpg` (cloud tops), `moon.jpg`, `mars.jpg`, `jupiter.jpg`, `saturn.jpg`, `uranus.jpg`,
-  `neptune.jpg` — Solar System Scope (https://www.solarsystemscope.com/textures/), 2k versions, based on NASA
+- `mercury.jpg`, `venus.jpg` (cloud tops), `moon.jpg`, `mars.jpg`, `jupiter.jpg`, `saturn.jpg` — Solar System Scope (https://www.solarsystemscope.com/textures/), 2k versions, based on NASA
   mission data. Licensed **CC BY 4.0**: attribution required ("Textures: Solar System Scope, CC BY 4.0").
   Downloaded via Wikimedia Commons (File:Solarsystemscope texture 2k *.jpg); moon, mercury and mars re-encoded
   at lower JPEG quality to keep them under ~550 kB.
@@ -25,3 +24,6 @@
 - `phobos.json`, `deimos.json` — global shape models by Ernst et al. (2023), "Stereophotoclinometry on Phobos
   and Deimos", Earth, Planets and Space 75:103, distributed by the JHU/APL Small Body Mapping Tool
   (https://sbmt.jhuapl.edu/shared-files/; Phobos v004 296 m, Deimos v002 167 m), resampled to a 5° grid of radii.
+
+Uranus and Neptune have no texture: their cloud tops are procedural (src/scene/iceGiantShader.ts), and
+their rings are drawn from published radii (src/scene/rings.ts); sources are listed in those files.

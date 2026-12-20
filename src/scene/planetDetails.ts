@@ -15,13 +15,16 @@ import {
   Vector3,
 } from 'three';
 import type { BodyId } from '../ephemeris/bodies';
+import { IceGiant } from './iceGiantShader';
 
 /**
  * Close-up details for a few bodies, all driven by one shared "lighting" state that BodyView
  * updates every frame (direction to the Sun, the body's centre and pole):
  * - Earth: city lights on the night side, a cloud layer, a blue atmosphere rim.
  * - Venus, Mars, Titan: atmosphere rims in their own colours (thick, thin, hazy orange).
- * - Saturn: the planet's shadow on its rings, and the rings' shadow on the planet.
+ * - Saturn, Uranus, Neptune: the planet's shadow on its rings, and the rings' shadow on the planet.
+ * - Uranus, Neptune: the whole disc is procedural (iceGiantShader.ts): bands, Uranus's polar cap,
+ *   Neptune's dark spot, and bright clouds that drift with each latitude's wind.
  * The extra textures (Earth night and clouds, ~1 MB) load only once Earth is 24 px across.
  */
 
@@ -35,6 +38,8 @@ export interface Lighting {
 }
 
 const ATMOSPHERES: Partial<Record<BodyId, { color: string; scale: number; strength: number; power: number }>> = {
+  uranus: { color: '#9fe0ea', scale: 1.02, strength: 0.5, power: 3.0 },
+  neptune: { color: '#6f9cf0', scale: 1.02, strength: 0.55, power: 3.0 },
   earth: { color: '#5d9bff', scale: 1.025, strength: 1.25, power: 2.6 },
   venus: { color: '#f2dcaa', scale: 1.03, strength: 0.9, power: 2.0 },
   mars: { color: '#e0a080', scale: 1.012, strength: 0.45, power: 3.5 },
@@ -54,6 +59,7 @@ function viewSpace(camera: Camera, light: Lighting, out: { center: Vector3; sun:
 export class PlanetDetails {
   private readonly view = { center: new Vector3(), sun: new Vector3(), north: new Vector3() };
   private loadExtras: (() => void) | null = null;
+  private readonly giant: IceGiant | null = null;
 
   constructor(
     readonly id: BodyId,
@@ -67,11 +73,14 @@ export class PlanetDetails {
     const atm = ATMOSPHERES[id];
     if (atm) this.addAtmosphere(atm);
     if (id === 'earth') this.loadExtras = () => this.addEarthExtras(base);
+    if (id === 'uranus' || id === 'neptune') this.giant = new IceGiant(id, radiusKm, surface.material); // before the ring shadows, which wrap it
     if (rings) this.addRingShadows(rings);
+    surface.material.customProgramCacheKey = () => `planet-${id}`; // each body's patched shader is its own program
   }
 
-  /** Call every frame with the body's on-screen radius: loads Earth's extra textures when close. */
-  update(pixelRadius: number): void {
+  /** Call every frame with the body's on-screen radius and days since J2000: loads Earth's extra textures when close. */
+  update(pixelRadius: number, days: number): void {
+    this.giant?.update(days);
     if (this.loadExtras && pixelRadius > 24) {
       const load = this.loadExtras;
       this.loadExtras = null;

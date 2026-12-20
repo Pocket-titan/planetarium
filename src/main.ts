@@ -1,3 +1,4 @@
+import { RINGS } from './scene/rings';
 import {
   AmbientLight,
   PerspectiveCamera,
@@ -134,7 +135,7 @@ interface BodyRuntime {
 }
 const runtime = new Map<BodyId, BodyRuntime>();
 for (const def of BODIES) {
-  const view = new BodyView(def, (d) => focusOn(d.id));
+  const view = new BodyView(def, (d) => focusOn(d.id, undefined, false, true)); // clicking a label flies there, even if already focused
   scene.add(view.root);
   runtime.set(def.id, {
     view,
@@ -325,9 +326,13 @@ const startKey: TargetKey = linkBody ?? 'sun';
 // Phones start on the Sun with its panel closed (the view is small); a shared link to a body shows it.
 const isPhoneLayout = () => matchMedia('(max-width: 900px)').matches;
 if (!linkBody && isPhoneLayout()) closedPanelFor = startKey;
-const startDistance = linkBody && link.distanceKm ? Math.max(link.distanceKm, BODY_BY_ID[linkBody].radiusKm * 1.05) : defaultViewDistance(startKey);
-/** Direction (target → camera) of the opening view: above the ecliptic, looking down at the orbits. */
+/**
+ * The opening view (also where Reset goes): centred on the Sun from 3.2 AU, above the ecliptic,
+ * looking down at the inner planets' orbits. Focusing the Sun itself flies in close instead.
+ */
+const HOME_DISTANCE = 3.2 * AU_KM;
 const HOME_DIR = new Vector3(1, -1.6, 0.9).normalize();
+const startDistance = linkBody ? (link.distanceKm ? Math.max(link.distanceKm, BODY_BY_ID[linkBody].radiusKm * 1.05) : defaultViewDistance(linkBody)) : HOME_DISTANCE;
 const rig = new CameraRig<TargetKey>(camera, controls, startKey, HOME_DIR.clone().setLength(startDistance));
 controls.minDistance = targetRadius(startKey) * 1.05;
 
@@ -360,8 +365,7 @@ function defaultViewDistance(key: TargetKey): number {
     return kind === 'sat' ? 2500 : 2e6;
   }
   const def = BODY_BY_ID[key];
-  if (key === 'sun') return 3.2 * AU_KM;
-  return def.rings ? def.rings.outerKm * 3.2 : def.radiusKm * 6;
+  return def.rings ? RINGS[def.rings].outerKm * 3.2 : def.radiusKm * 6;
 }
 
 /**
@@ -416,8 +420,8 @@ const hud = new Hud(
       time.paused = false;
       if (missionIndex !== null) closeMission(false);
       clearSelection();
-      focusOn('sun', defaultViewDistance('sun'), false, true, HOME_DIR); // the opening view
-      if (isPhoneLayout()) closedPanelFor = 'sun'; // as at start: focused, panel closed
+      focusOn('sun', HOME_DISTANCE, false, true, HOME_DIR); // the opening view
+      closedPanelFor = 'sun'; // Reset shows the overview, not the Sun's panel
     },
     onClosePanel: () => {
       if (selected) clearSelection();
@@ -768,9 +772,9 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   if (candidates[0]) select(candidates[0].key);
   else {
     // Nothing small under the pointer: a tap on a planet's or moon's disc focuses it.
-    // (The focused body's own disc fills the view up close: tapping it again changes nothing.)
+    // Tapping the focused body again flies back to its default view.
     const body = bodyUnderPointer(x, y, w, h);
-    if (body && body !== rig.focus) focusOn(body);
+    if (body) focusOn(body, undefined, false, true);
     else if (!body) clearSelection();
   }
 });
@@ -848,7 +852,7 @@ function frame(): void {
   const h = renderer.domElement.clientHeight;
   for (const [, b] of runtime) {
     const parent = b.view.def.parent ? rt(b.view.def.parent).state : sunState;
-    b.view.update({ state: b.state, parentState: parent, orientation: b.orientation, origin, sunPos: rt('sun').state.pos }, camera, h);
+    b.view.update({ state: b.state, parentState: parent, orientation: b.orientation, origin, sunPos: rt('sun').state.pos, days: frameJdTdb - 2451545.0 }, camera, h);
   }
   const viewScale = rig.distance(targetPosition);
   asteroids.setOrigin(origin, viewScale);
@@ -1106,7 +1110,10 @@ function closeMission(refocus = true): void {
   missionAnchor = null;
   pendingMissionFocus = null;
   missionView.hide();
-  if (refocus && wasFocused) focusOn(missionContext && !isSmall(missionContext) ? missionContext : 'sun');
+  if (refocus && wasFocused) {
+    if (missionContext && !isSmall(missionContext)) focusOn(missionContext);
+    else focusOn('sun', HOME_DISTANCE); // no body to return to: the overview
+  }
 }
 
 /** Target keys a mission lists ("mars", "sb:433"). */

@@ -4,7 +4,6 @@ import {
   BufferGeometry,
   CanvasTexture,
   Color,
-  DoubleSide,
   Group,
   LineBasicMaterial,
   Line,
@@ -14,7 +13,6 @@ import {
   MeshStandardMaterial,
   type PerspectiveCamera,
   Matrix4,
-  RingGeometry,
   Sphere,
   SphereGeometry,
   SRGBColorSpace,
@@ -30,6 +28,7 @@ import { DEG } from '../math/constants';
 import { osculatingEllipse } from '../math/kepler';
 import { makeSunSurfaceMaterial, SunCorona } from './sunMaterial';
 import { hasDetails, type Lighting, PlanetDetails } from './planetDetails';
+import { makeRings, RINGS, updateArcs } from './rings';
 
 const ORBIT_MAX_POINTS = 1024;
 /** Render layer for depth-only copies of the spheres, used to hide the asteroid glow behind bodies. */
@@ -50,6 +49,8 @@ export interface BodyFrame {
   origin: Vector3;
   /** The Sun's heliocentric position (for lighting details). */
   sunPos: Vector3;
+  /** Days since J2000 (TDB), for things that move on their own clock (Neptune's ring arcs, cloud drift). */
+  days: number;
 }
 
 /**
@@ -74,6 +75,7 @@ export class BodyView {
 
   /** Night lights, clouds, atmosphere rims, ring shadows (see planetDetails.ts). */
   private readonly details: PlanetDetails | null = null;
+  private readonly rings: ReturnType<typeof makeRings> | null = null;
   private readonly lighting: Lighting = { sunDir: new Vector3(1, 0, 0), center: new Vector3(), north: new Vector3(0, 0, 1) };
 
   /** Starts the texture download (set until it has been called). */
@@ -125,7 +127,8 @@ export class BodyView {
       this.corona = new SunCorona(def.radiusKm);
       this.root.add(this.corona.mesh); // in root, not `oriented`: it turns to face the camera
     }
-    const rings = def.rings ? makeRings(def.rings.innerKm, def.rings.outerKm, color) : null;
+    const rings = def.rings ? makeRings(def.rings) : null;
+    this.rings = rings;
     if (rings) this.oriented.add(rings);
     if (!isSun && hasDetails(def.id, !!rings)) {
       this.details = new PlanetDetails(
@@ -135,7 +138,7 @@ export class BodyView {
         this.oriented,
         this.lighting,
         import.meta.env.BASE_URL,
-        rings && def.rings ? { mesh: rings, innerKm: def.rings.innerKm, outerKm: def.rings.outerKm } : null,
+        rings && def.rings ? { mesh: rings, innerKm: RINGS[def.rings].innerKm, outerKm: RINGS[def.rings].outerKm } : null,
       );
     }
 
@@ -169,7 +172,7 @@ export class BodyView {
   }
 
   update(frame: BodyFrame, camera: PerspectiveCamera, viewportHeight: number): void {
-    const { state, parentState, orientation, origin, sunPos } = frame;
+    const { state, parentState, orientation, origin, sunPos, days } = frame;
     this.root.position.subVectors(state.pos, origin);
     if (this.details) {
       this.lighting.sunDir.subVectors(sunPos, state.pos).normalize();
@@ -182,6 +185,7 @@ export class BodyView {
     _zAxis.copy(_east).negate();
     _basis.makeBasis(orientation.meridian, orientation.north, _zAxis);
     this.oriented.quaternion.setFromRotationMatrix(_basis);
+    if (this.rings && this.def.rings === 'neptune') updateArcs(this.rings, orientation.north, orientation.meridian, _east, days);
 
     if (this.orbit && this.orbitPositions) {
       _relPos.subVectors(state.pos, parentState.pos);
@@ -198,7 +202,7 @@ export class BodyView {
     // Once the sphere is a few pixels wide the marker dot only gets in the way.
     this.dotEl.style.visibility = this.pixelRadius > 3 ? 'hidden' : 'visible';
     if (this.loadTexture && this.pixelRadius > 6) this.loadTexture();
-    this.details?.update(this.pixelRadius);
+    this.details?.update(this.pixelRadius, days);
     if (this.corona && this.sunMaterial) {
       const t = performance.now() / 1000;
       this.sunMaterial.uniforms.uTime.value = t;
@@ -238,44 +242,6 @@ function makeGlow(radiusKm: number): Sprite {
   );
   sprite.scale.setScalar(radiusKm * 9);
   return sprite;
-}
-
-/** Ring in the body's equatorial plane, with radial banding from a 1-D canvas texture. */
-function makeRings(innerKm: number, outerKm: number, tint: Color): Mesh {
-  const geometry = new RingGeometry(innerKm, outerKm, 256, 1);
-  // Remap UVs so u = radial fraction, letting a 1-D texture provide the bands.
-  const pos = geometry.getAttribute('position');
-  const uv = geometry.getAttribute('uv');
-  for (let i = 0; i < pos.count; i++) {
-    const r = Math.hypot(pos.getX(i), pos.getY(i));
-    uv.setXY(i, (r - innerKm) / (outerKm - innerKm), 0.5);
-  }
-  geometry.rotateX(-Math.PI / 2); // ring normal → local +Y = body's north pole
-
-  const w = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = 1;
-  const ctx = canvas.getContext('2d')!;
-  for (let x = 0; x < w; x++) {
-    const f = x / w;
-    // Rough C ring / B ring / Cassini division / A ring / Encke gap profile.
-    let a = f < 0.22 ? 0.25 : f < 0.55 ? 0.9 : f < 0.6 ? 0.05 : f < 0.93 ? 0.7 : 0.4;
-    if (f > 0.88 && f < 0.89) a = 0.05;
-    a *= 0.85 + 0.15 * Math.sin(x * 1.7) * Math.sin(x * 0.31);
-    ctx.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`;
-    ctx.fillRect(x, 0, 1, 1);
-  }
-  const material = new MeshStandardMaterial({
-    map: new CanvasTexture(canvas),
-    color: tint,
-    side: DoubleSide,
-    transparent: true,
-    depthWrite: false,
-    roughness: 1,
-    metalness: 0,
-  });
-  return new Mesh(geometry, material);
 }
 
 /**

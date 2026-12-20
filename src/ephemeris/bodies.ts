@@ -43,8 +43,8 @@ export interface BodyDef {
   shape?: string;
   /** Multiplies the texture's brightness (both lit and night side). */
   brightness?: number;
-  /** Equatorial ring system, if any. */
-  rings?: { innerKm: number; outerKm: number };
+  /** Equatorial ring system, if any (see scene/rings.ts). */
+  rings?: 'saturn' | 'uranus' | 'neptune';
 }
 
 /** Planet-only GM (km³/s²), for moon orbit lines. */
@@ -97,10 +97,11 @@ export const BODIES: BodyDef[] = [
     parent: 'sun',
     muKm3s2: GM.sun + GM.saturn,
     texture: tex('saturn'),
-    rings: { innerKm: 74_500, outerKm: 136_780 },
+    rings: 'saturn',
   },
-  { id: 'uranus', name: 'Uranus', radiusKm: 25_362, color: '#9fd9e0', parent: 'sun', muKm3s2: GM.sun + GM.uranus, texture: tex('uranus') },
-  { id: 'neptune', name: 'Neptune', radiusKm: 24_622, color: '#4a6fe0', parent: 'sun', muKm3s2: GM.sun + GM.neptune, texture: tex('neptune') },
+  // Uranus and Neptune: no texture; their cloud bands, polar cap and storms are drawn by a shader (planetDetails.ts).
+  { id: 'uranus', name: 'Uranus', radiusKm: 25_362, color: '#9fd9e0', parent: 'sun', muKm3s2: GM.sun + GM.uranus, rings: 'uranus' },
+  { id: 'neptune', name: 'Neptune', radiusKm: 24_622, color: '#4a6fe0', parent: 'sun', muKm3s2: GM.sun + GM.neptune, rings: 'neptune' },
   { id: 'pluto', name: 'Pluto', radiusKm: 1_188.3, color: '#cbb59a', parent: 'sun', muKm3s2: GM.sun + GM.pluto },
   ...moons([
     // id, name, parent, radius km, GM km³/s², colour
