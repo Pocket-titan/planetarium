@@ -27,3 +27,7 @@
 
 Uranus and Neptune have no texture: their cloud tops are procedural (src/scene/iceGiantShader.ts), and
 their rings are drawn from published radii (src/scene/rings.ts); sources are listed in those files.
+
+- `pluto.jpg` — New Horizons global colour map of Pluto, PIA11707 (NASA/JHUAPL/SwRI), public domain.
+  Recentred to longitude 0° and resized by tools/build_pluto_texture.py; the unseen south (dark during
+  the 2015 flyby) is a smooth fill, not data.

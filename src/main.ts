@@ -135,7 +135,7 @@ interface BodyRuntime {
 }
 const runtime = new Map<BodyId, BodyRuntime>();
 for (const def of BODIES) {
-  const view = new BodyView(def, (d) => focusOn(d.id, undefined, false, true)); // clicking a label flies there, even if already focused
+  const view = new BodyView(def, (d) => clickBody(d.id));
   scene.add(view.root);
   runtime.set(def.id, {
     view,
@@ -366,6 +366,18 @@ function defaultViewDistance(key: TargetKey): number {
   }
   const def = BODY_BY_ID[key];
   return def.rings ? RINGS[def.rings].outerKm * 3.2 : def.radiusKm * 6;
+}
+
+/** A focused body this small on screen (radius, px) is "far away": clicking it flies back in. */
+const REFOCUS_BELOW_PX = 24;
+
+/**
+ * Click on a body's label or disc: fly to it. If it is already focused, fly back in only when it
+ * looks small (zoomed far out); otherwise just undo any panning, keeping the zoom.
+ */
+function clickBody(id: BodyId): void {
+  const nearby = id === rig.focus && !rig.transitioning && rt(id).view.pixelRadius >= REFOCUS_BELOW_PX;
+  focusOn(id, undefined, false, !nearby);
 }
 
 /**
@@ -794,9 +806,8 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   if (candidates[0]) select(candidates[0].key);
   else {
     // Nothing small under the pointer: a tap on a planet's or moon's disc focuses it.
-    // Tapping the focused body again flies back to its default view.
     const body = bodyUnderPointer(x, y, w, h);
-    if (body) focusOn(body, undefined, false, true);
+    if (body) clickBody(body);
     else if (!body) clearSelection();
   }
 });

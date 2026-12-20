@@ -102,7 +102,7 @@ export const BODIES: BodyDef[] = [
   // Uranus and Neptune: no texture; their cloud bands, polar cap and storms are drawn by a shader (planetDetails.ts).
   { id: 'uranus', name: 'Uranus', radiusKm: 25_362, color: '#9fd9e0', parent: 'sun', muKm3s2: GM.sun + GM.uranus, rings: 'uranus' },
   { id: 'neptune', name: 'Neptune', radiusKm: 24_622, color: '#4a6fe0', parent: 'sun', muKm3s2: GM.sun + GM.neptune, rings: 'neptune' },
-  { id: 'pluto', name: 'Pluto', radiusKm: 1_188.3, color: '#cbb59a', parent: 'sun', muKm3s2: GM.sun + GM.pluto },
+  { id: 'pluto', name: 'Pluto', radiusKm: 1_188.3, color: '#cbb59a', parent: 'sun', muKm3s2: GM.sun + GM.pluto, texture: tex('pluto'), lazyTexture: true },
   ...moons([
     // id, name, parent, radius km, GM km³/s², colour
     ['phobos', 'Phobos', 'mars', 11.1, 7.1e-4, '#9c8f84'],

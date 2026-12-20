@@ -49,9 +49,12 @@ export class AboutDialog {
       <h3>Textures</h3>
       <ul>
         <li>Earth: ${a('https://visibleearth.nasa.gov/images/57752', 'NASA Visible Earth, Blue Marble')} (public domain).</li>
-        <li>Moon, Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune, Earth's night lights and clouds:
+        <li>Moon, Mercury, Venus, Mars, Jupiter, Saturn, Earth's night lights and clouds:
           ${a('https://www.solarsystemscope.com/textures/', 'Solar System Scope')}, licensed
           ${a('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')} (resized and re-encoded).</li>
+        <li>Pluto: ${a('https://photojournal.jpl.nasa.gov/catalog/PIA11707', 'New Horizons global colour map, PIA11707')}
+          (NASA/JHUAPL/SwRI; the south, dark during the 2015 flyby, is filled with a smooth tone).</li>
+        <li>Uranus and Neptune: procedural cloud tops; their rings from published radii.</li>
         <li>Moons: Caltech/JPL/USGS Voyager and Viking global mosaics, via
           ${a('https://maps.jpl.nasa.gov/', 'JPL Solar System Simulator')} (unimaged areas filled with a neutral tone).</li>
         <li>Phobos and Deimos shapes: Ernst et al. (2023), via the
